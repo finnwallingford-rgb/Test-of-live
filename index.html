@@ -2213,6 +2213,8 @@ function _authWho(pw,preferCo,grp){
   var h=_authHash(pw);
   if((ACE_AUTH.master||[]).indexOf(h)!==-1)return {who:"ACE",h:h};
   var hits=(ACE_AUTH.companies||[]).filter(function(x){return x.h===h;});
+  // A code like 0472 typed into a plain Excel cell is saved as 472: accept either form.
+  if(!hits.length&&/^0+\d+$/.test(pw)){var h0=_authHash(pw.replace(/^0+/,""));hits=(ACE_AUTH.companies||[]).filter(function(x){return x.h===h0;});if(hits.length)h=h0;}
   // The password decides the company; the chosen group only narrows it down when
   // the same password belongs to more than one company.
   if(grp&&hits.length>1){var inG=hits.filter(function(x){return _inGroup(x.c,grp);});if(inG.length)hits=inG;}
