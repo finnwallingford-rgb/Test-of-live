@@ -2258,8 +2258,12 @@ function _authFromWorkbook(wb){
   if(!_authOn()||window.ACE_SOLO_COMPANY)return false;
   var MASTER={"ace":1,"master":1,"admin":1,"ace master":1,"ace admin":1};
   var sn=wb.SheetNames.find(function(n){var l=n.trim().toLowerCase();return l.indexOf("password")!==-1||l.indexOf("login")!==-1||l.indexOf("passcode")!==-1;});
+  window._acePwInfo=null;
   if(!sn)return false;
   var rows=XLSX.utils.sheet_to_json(wb.Sheets[sn],{header:1,raw:true,defval:null,range:{s:{r:0,c:0},e:{r:2999,c:19}}});
+  // The same cells as Excel shows them, so a code typed as a number keeps what's on screen
+  // (e.g. 0123 in a "0000"-formatted cell is 0123, not 123).
+  var shown=XLSX.utils.sheet_to_json(wb.Sheets[sn],{header:1,raw:false,defval:null,range:{s:{r:0,c:0},e:{r:2999,c:19}}});
   var PWK={"password":1,"passcode":1,"pass":1,"pw":1,"pin":1,"code":1,"login":1};
   var hi=-1,ic=0,ip=1;
   for(var r0=0;r0<Math.min(10,rows.length);r0++){
@@ -2269,14 +2273,19 @@ function _authFromWorkbook(wb){
     if(a>=0&&b>=0){hi=r0;ic=a;ip=b;break;}
   }
   var master=null,comps=[];
-  rows.slice(hi+1).forEach(function(r){
-    if(!r)return;var co=_wbCleanName(r[ic]),pw=r[ip];if(!co||pw==null)return;
-    pw=(typeof pw==="number"&&Math.floor(pw)===pw)?String(pw):_wbCleanName(pw);if(!pw)return;
+  rows.forEach(function(r,ri){
+    if(ri<=hi||!r)return;var co=_wbCleanName(r[ic]),pw=r[ip];if(!co||pw==null)return;
+    if(typeof pw==="number"){
+      var w=shown[ri]&&shown[ri][ip]!=null?String(shown[ri][ip]).trim():"";
+      pw=(w&&/^\d+$/.test(w))?w:(Math.floor(pw)===pw?String(pw):String(pw));
+    }else pw=_wbCleanName(pw);
+    if(!pw)return;
     if(MASTER[co.toLowerCase()]){master=pw;return;}
     comps.push({c:_authRosterName(co),h:_authHash(pw)});
   });
   if(master)ACE_AUTH.master=[_authHash(master)];
   ACE_AUTH.companies=comps;
+  window._acePwInfo={n:comps.length,sheet:sn};
   return true;
 }
 function _haSerialize(){return JSON.stringify({version:1,updated:ACE_HISTORY_ARCHIVE.updated||null,records:ACE_HISTORY_ARCHIVE.records}).replace(/</g,"\\u003c");}
@@ -4247,7 +4256,8 @@ function processFile(file){
       applyWorkbook(wb,file.name,function(grpCount,coCount){
         if(!grpCount){setProgress(100,"No valid group sheets found - check file format","err");return;}
         recomputeAce();
-        setProgress(100,`Imported ${grpCount} group(s), ${coCount} companies successfully`,"ok");
+        var _pwi=window._acePwInfo;
+        setProgress(100,`Imported ${grpCount} group(s), ${coCount} companies successfully`+(_pwi?` · ${_pwi.n} company password(s) read from '${_pwi.sheet}'`:" · no Passwords tab found, sign-ins unchanged"),"ok");
         uploadedFiles.push({name:file.name,groups:grpCount,cos:coCount,_buf:buf});
         refreshSrcList();rebuildGSel();buildQRangeSels();
         // Switch to first uploaded group and its first company
