@@ -17477,9 +17477,10 @@ function _showPasswordGate(coParam){
   inp.type="password";inp.placeholder="Password";inp.value="";inp.setAttribute("autocomplete","current-password");inp.setAttribute("autocapitalize","off");inp.setAttribute("autocorrect","off");inp.setAttribute("spellcheck","false");btn.textContent="Sign in";
   function attempt(){
     var grp=sel?sel.value:"";
-    // A password only works together with a group: pick the group first.
-    if(sel&&!grp){err.textContent="Select your ACE group first, then enter your password.";err.style.display="block";sel.focus();return;}
     var res=_authWho(inp.value||"",coParam,(grp&&grp!=="__ACE__")?grp:null);
+    // A COMPANY's password only works together with a group: pick the group first. ACE staff
+    // passwords (admin / facilitator) don't need one.
+    if(sel&&!grp&&!(res&&res.who==="ACE")){err.textContent="Select your ACE group first, then enter your password.";err.style.display="block";sel.focus();return;}
     if(res&&res.who!=="ACE"&&grp==="__ACE__")res=null;            // staff option needs an ACE staff password
     // A company's password must belong to a company in the chosen group (same message for a wrong
     // password or a wrong group, so it never reveals which company a password is for).
