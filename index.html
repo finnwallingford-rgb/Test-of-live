@@ -2008,9 +2008,21 @@ applyMetricExclusions();
 
 // ── PRESENT TAB: SHOW/HIDE SLIDES ────────────────────────────────────────
 var _PRES_HIDE_KEY='ace_present_hidden_metrics';
-function getHiddenPresMetrics(){try{return JSON.parse(localStorage.getItem(_PRES_HIDE_KEY)||'[]');}catch(e){return [];}}
-function setHiddenPresMetrics(arr){try{localStorage.setItem(_PRES_HIDE_KEY,JSON.stringify(arr));}catch(e){}}
-function isPresMetricHidden(k){return getHiddenPresMetrics().indexOf(k)!==-1;}
+// The saved list is what the Present tab's "⚙ Slides" panel sets. Older versions also saved every
+// Generate Presentation pick here, which quietly hid the GPA slides for everyone — so until someone
+// saves the list again from "⚙ Slides" (flag below), GPA slides are always shown.
+var _PRES_GPA_FLAG='ace_present_gpa_ok';
+function getHiddenPresMetrics(){
+  var arr=[];try{arr=JSON.parse(localStorage.getItem(_PRES_HIDE_KEY)||'[]')||[];}catch(e){}
+  try{if(localStorage.getItem(_PRES_GPA_FLAG)!=='1')arr=arr.filter(function(k){return !/ GPA$/.test(k);});}catch(e){}
+  return arr;
+}
+function setHiddenPresMetrics(arr){try{localStorage.setItem(_PRES_HIDE_KEY,JSON.stringify(arr));localStorage.setItem(_PRES_GPA_FLAG,'1');}catch(e){}}
+// A pick made in the Generate Presentation window counts for that one PDF only (window._presExportHidden).
+function isPresMetricHidden(k){
+  var h=window._presExportHidden;if(Array.isArray(h))return h.indexOf(k)!==-1;
+  return getHiddenPresMetrics().indexOf(k)!==-1;
+}
 function togglePresMetricHidden(k){
   var h=getHiddenPresMetrics();var i=h.indexOf(k);
   if(i===-1)h.push(k);else h.splice(i,1);
@@ -2523,16 +2535,16 @@ let DS={key:null,fmt:null,hi:null,tab:"chart"};
 // ── FORMATTERS ──
 function fv(v,f,c=false){
   if(v==null||isNaN(v))return" - ";
-  if(f==="$"){if(Math.abs(v)>=1e6)return"$"+(v/1e6).toFixed(2)+"M";if(Math.abs(v)>=1e3)return"$"+(v/1e3).toFixed(1)+"K";return"$"+v.toFixed(0);}
+  if(f==="$"){var _s=v<0?"-":"",_a=Math.abs(v);if(_a>=1e6)return _s+"$"+(_a/1e6).toFixed(2)+"M";if(_a>=1e3)return _s+"$"+(_a/1e3).toFixed(1)+"K";return _s+"$"+_a.toFixed(0);}
   if(f==="%"){if(Math.abs(v)>5)return" - ";return(v*100).toFixed(1)+"%";}
-  if(f==="x"){if(v>100||v<0)return" - ";return v.toFixed(2)+"x";}
-  if(f==="d"){if(v>365||v<0)return" - ";return v.toFixed(0)+"d";}
+  if(f==="x"){if(v>100)return" - ";return v.toFixed(2)+"x";}
+  if(f==="d"){if(v>365)return" - ";return v.toFixed(0)+"d";}
   if(f==="gpa"){if(v>4.5||v<0)return" - ";return v.toFixed(2);}
   return v.toFixed(2);
 }
 function fvFull(v,f){
   if(v==null||isNaN(v))return" - ";
-  if(f==="$")return"$"+Math.round(v).toLocaleString();
+  if(f==="$")return(v<0?"-":"")+"$"+Math.round(Math.abs(v)).toLocaleString();
   return fv(v,f);
 }
 // Extra-precision formatter for chart tooltips — fv()'s 1-decimal rounding on % values
@@ -2547,8 +2559,8 @@ function fvTip(v,f){
 function ok(v,f){
   if(v==null||isNaN(v))return false;
   if(f==="%"&&Math.abs(v)>5)return false;
-  if(f==="x"&&(v>100||v<0))return false;
-  if(f==="d"&&(v>365||v<0))return false;
+  if(f==="x"&&v>100)return false;
+  if(f==="d"&&v>365)return false;
   if(f==="gpa"&&(v>4.5||v<0))return false;
   return true;
 }
@@ -3501,7 +3513,7 @@ function _wbRelated(a,b){var na=_wbNorm(a),nb=_wbNorm(b);if(!na||!nb)return 0;if
 function _wbAgreeCount(va,vb){var n=0;Object.keys(va).forEach(function(mk){var qb=vb[mk]||{};Object.keys(va[mk]).forEach(function(q){if(q in qb){var a=va[mk][q],b=qb[q];if(Math.abs(a-b)<=Math.max(0.01,0.01*Math.max(Math.abs(a),Math.abs(b))))n++;}});});return n;}
 function _wbCoVals(gd,co){var out={};Object.keys(gd.metrics||{}).forEach(function(mk){var md=gd.metrics[mk];Object.keys(md).forEach(function(q){var v=md[q]&&md[q].companies&&md[q].companies[co];if(v!=null)(out[mk]=out[mk]||{})[q]=v;});});return out;}
 function _wbNormGroup(g){return String(g==null?"":g).trim().replace(/^ace\s+/i,"").toLowerCase();}
-function _wbValid(v,fmt){if(v==null||isNaN(v))return false;if(fmt==="%"&&Math.abs(v)>5)return false;if(fmt==="x"&&(v>100||v<0))return false;if(fmt==="gpa"&&(v>4.5||v<0))return false;if(fmt==="d"&&(v>365||v<0))return false;return true;}
+function _wbValid(v,fmt){if(v==null||isNaN(v))return false;if(fmt==="%"&&Math.abs(v)>5)return false;if(fmt==="x"&&v>100)return false;if(fmt==="gpa"&&(v>4.5||v<0))return false;if(fmt==="d"&&v>365)return false;return true;}
 var _WB_QD_COLS={"Total Sales":"total sales","Gross Profit %":"gross profit %","Direct Labor %":"direct labor %","Operating Expenses %":"opex %","Net Profit %":"net profit %","Current Ratio":"current ratio","AR Days":"ar days","Employee Turnover %":"turnover %","Revenue Per Team Member":"rev per team member","Revenue Per Vehicle":"rev per vehicle","Return on Assets %":"return on assets %","Platform GPA":"platform gpa","People GPA":"people gpa","Process GPA":"process gpa","Profits GPA":"profits gpa","Overall GPA":"overall gpa"};
 // History archive sheets in priority order (a later one only fills what an earlier
 // one left blank) -> {"name\u0001group": {name, group, vals:{metric:{quarter:value}}}}.
@@ -3734,9 +3746,9 @@ function applyWorkbook(wb,fname,done){
               if(v!=null&&!isNaN(v)){
                 let valid=true;
                 if(fmt==="%"&&Math.abs(v)>5)valid=false;
-                if(fmt==="x"&&(v>100||v<0))valid=false;
+                if(fmt==="x"&&v>100)valid=false;
                 if(fmt==="gpa"&&(v>4.5||v<0))valid=false;
-                if(fmt==="d"&&(v>365||v<0))valid=false;
+                if(fmt==="d"&&v>365)valid=false;
                 if(valid)coVals[co]=v;
               }
             });
@@ -4092,9 +4104,9 @@ function parseGroupAveragesSheet(wb){
         // Validate range same as company-level data
         var valid=true;
         if(fmt==="%"&&Math.abs(v)>5)valid=false;
-        if(fmt==="x"&&(v>100||v<0))valid=false;
+        if(fmt==="x"&&v>100)valid=false;
         if(fmt==="gpa"&&(v>4.5||v<0))valid=false;
-        if(fmt==="d"&&(v>365||v<0))valid=false;
+        if(fmt==="d"&&v>365)valid=false;
         if(!valid)return;
         var gd=DB.groups[gc.grp];if(!gd)return;
         if(!gd.metrics[mName])gd.metrics[mName]={};
@@ -4213,9 +4225,9 @@ function _backfillFromLongTable(rows,colMetric,getQ,getGrp,getCo){
       if(v==null||isNaN(v))return;
       var valid=true;
       if(fmt==="%"&&Math.abs(v)>5)valid=false;
-      if(fmt==="x"&&(v>100||v<0))valid=false;
+      if(fmt==="x"&&v>100)valid=false;
       if(fmt==="gpa"&&(v>4.5||v<0))valid=false;
-      if(fmt==="d"&&(v>365||v<0))valid=false;
+      if(fmt==="d"&&v>365)valid=false;
       if(!valid)return;
       if(!gd.metrics[mName])gd.metrics[mName]={};
       if(!gd.metrics[mName][q])gd.metrics[mName][q]={companies:{},group_avg:null};
@@ -4301,9 +4313,9 @@ function parseHistoricalDataSheet(wb){
       if(v==null||isNaN(v))return;
       var valid=true;
       if(fmt==="%"&&Math.abs(v)>5)valid=false;
-      if(fmt==="x"&&(v>100||v<0))valid=false;
+      if(fmt==="x"&&v>100)valid=false;
       if(fmt==="gpa"&&(v>4.5||v<0))valid=false;
-      if(fmt==="d"&&(v>365||v<0))valid=false;
+      if(fmt==="d"&&v>365)valid=false;
       if(!valid)return;
       if(!gd.metrics[mName])gd.metrics[mName]={};
       if(!gd.metrics[mName][q])gd.metrics[mName][q]={companies:{},group_avg:null};
@@ -5769,7 +5781,7 @@ function _showPresMetricPickerModal(mode){
   card.style.cssText="background:var(--surf);border-radius:14px;padding:22px;width:360px;max-height:80vh;display:flex;flex-direction:column;box-shadow:0 12px 40px rgba(0,0,0,.3);";
   card.addEventListener("click",function(e){e.stopPropagation();});
   var title=document.createElement("div");title.style.cssText="font-size:15px;font-weight:800;color:var(--n7);margin-bottom:2px;";title.textContent="Choose Metrics — ACE "+_presExportGroup();
-  var sub=document.createElement("div");sub.style.cssText="font-size:11px;color:var(--tx4);margin-bottom:12px;";sub.textContent="Uncheck any metric to leave it out of this presentation.";
+  var sub=document.createElement("div");sub.style.cssText="font-size:11px;color:var(--tx4);margin-bottom:12px;";sub.textContent="Uncheck any metric to leave it out of this one PDF. (To change the on-screen deck for everyone, use ⚙ Slides on the Present tab.)";
   card.appendChild(title);card.appendChild(sub);
 
   var qtrRow=document.createElement("div");qtrRow.style.cssText="display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 0 14px;border-bottom:1px solid var(--bd2);margin-bottom:12px;";
@@ -5810,10 +5822,10 @@ function _showPresMetricPickerModal(mode){
   genBtn.style.cssText="font-size:13px;font-weight:700;color:#fff;background:var(--n5);border:none;border-radius:8px;padding:9px 18px;cursor:pointer;";
   genBtn.addEventListener("click",function(){
     var hidden=checkboxes.filter(function(cb){return !cb.checked;}).map(function(cb){return cb.dataset.k;});
-    setHiddenPresMetrics(hidden);
+    window._presExportHidden=hidden;     // this export only — the on-screen deck and everyone else keep the saved list
     setPresQuartersBack(parseInt(qtrSel.value,10));
     _closePresPickerModal();
-    generateGroupPresentation(mode);
+    Promise.resolve(generateGroupPresentation(mode)).then(function(){window._presExportHidden=null;},function(){window._presExportHidden=null;});
   });
   btnRow.appendChild(cancelBtn);btnRow.appendChild(genBtn);
   card.appendChild(btnRow);
@@ -9876,6 +9888,7 @@ function _finNum(v,free){
   return ns.length?ns.reduce(function(a,b){return a+b;},0):null;
 }
 var _finRecsCache=null;
+function _liveFinRecs(){return _finRecs();}   // (renderNetOwnerEco has a local variable called _finRecs)
 function _finRecs(){
   var raw=(typeof DB!=="undefined"&&DB&&DB.raw_financial)||[];
   var key=raw.length+"|"+(raw[0]&&raw[0].date)+"|"+(raw.length&&raw[raw.length-1].date);
@@ -10628,12 +10641,13 @@ function netHeroBar(grp){
   var revVals=all.map(function(x){var v=x.metrics["Total Sales"]&&x.metrics["Total Sales"][lq2]&&x.metrics["Total Sales"][lq2].companies&&x.metrics["Total Sales"][lq2].companies[x.company];return(v!=null&&v>0)?v:null;}).filter(function(v){return v!=null;});
   var totalRev=revVals.reduce(function(a,b){return a+b;},0);
   var totalNPDollars=all.reduce(function(acc,x){var rev=x.metrics["Total Sales"]&&x.metrics["Total Sales"][lq2]&&x.metrics["Total Sales"][lq2].companies&&x.metrics["Total Sales"][lq2].companies[x.company];var npp=x.metrics["Net Profit %"]&&x.metrics["Net Profit %"][lq2]&&x.metrics["Net Profit %"][lq2].companies&&x.metrics["Net Profit %"][lq2].companies[x.company];return(rev!=null&&rev>0&&npp!=null)?acc+(rev*npp):acc;},0);
+  var _npN=all.reduce(function(n,x){var rev=x.metrics["Total Sales"]&&x.metrics["Total Sales"][lq2]&&x.metrics["Total Sales"][lq2].companies&&x.metrics["Total Sales"][lq2].companies[x.company];var npp=x.metrics["Net Profit %"]&&x.metrics["Net Profit %"][lq2]&&x.metrics["Net Profit %"][lq2].companies&&x.metrics["Net Profit %"][lq2].companies[x.company];return(rev!=null&&rev>0&&npp!=null)?n+1:n;},0);
   var sc2=DB.submission_counts||{};var repQ=sc2.quarter||lq2;
   var repCount=sc2.financial||(function(){var seen={};return all.filter(function(x){if(seen[x.company])return false;if(!Object.values(x.metrics).some(function(md){var qd=md[lq2];return qd&&qd.companies&&qd.companies[x.company]!=null;}))return false;seen[x.company]=true;return true;}).length;})()|| 0;
   var items=[
     {v:isAll?(typeof FAC_GROUPS!=="undefined"&&FAC_GROUPS.length?FAC_GROUPS.length:Object.keys(DB.groups).length):(DB.groups[grp]?(DB.groups[grp].companies||[]).filter(function(c){return c!=="Average"&&c!=="Averages";}).length:all.length),l:isAll?"Groups":"Companies",s:isAll?"in program":"ACE "+grp,cls:"kn"},
     {v:totalRev>0?fv(totalRev,"$",true):" - ",l:"Combined Revenue",s:lq2,cls:"kn",sum:true,combRev:true},
-    {v:totalNPDollars>0?fv(totalNPDollars,"$",true):" - ",l:"Total Net Profit",s:lq2,cls:totalNPDollars>0?"kg":"kr",npsum:true},
+    {v:_npN>0?fv(totalNPDollars,"$",true):" - ",l:"Total Net Profit",s:lq2,cls:totalNPDollars>=0?"kg":"kr",npsum:true},
     {v:repCount||" - ",l:"Companies Reporting",s:repQ,cls:"kn"},
   ];
   var cols=Math.min(items.length,isAll?6:4);
@@ -12152,7 +12166,7 @@ function renderNetOwnerEco(){
   });
   var _reportingN=(_netGrp==="__ALL__"&&DB.submission_counts&&DB.submission_counts.financial>0)?DB.submission_counts.financial:_oeFinMetric;
   // Single source of truth for financial form records
-  var _liveFin=_finRecs(),_liveQ=null;
+  var _liveFin=_liveFinRecs(),_liveQ=null;
   if(_liveFin.length){var _qc={};_liveFin.forEach(function(r){_qc[r.quarter]=(_qc[r.quarter]||0)+1;});_liveQ=Object.keys(_qc).sort(function(a,b){return _quarterSortKey(b)-_quarterSortKey(a);}).filter(function(q){return _qc[q]>=5;})[0]||Object.keys(_qc)[0];}
   var _finQ=_liveQ||(DB.financial_records&&DB.financial_records.quarter)||(FINANCIAL_DATA&&FINANCIAL_DATA.quarter)||lq2;
   var _allFinRecs=_liveFin.length?_liveFin:((DB.financial_records&&DB.financial_records.records&&DB.financial_records.records.length)
@@ -12174,18 +12188,18 @@ function renderNetOwnerEco(){
     rev=_grpRev?{sum:_grpRev.sum,n:_reportingN,avg:_grpRev.avg}:null;
   }
   // Total Net Profit: group-sheet revenue × NP% at lq2, deduplicated
-  var _npSeen={},totalNP=0;
+  var _npSeen={},totalNP=0,_npCount=0;
   all.forEach(function(x){
     if(_npSeen[x.company])return;
     var _r=x.metrics['Total Sales']&&x.metrics['Total Sales'][lq2]&&x.metrics['Total Sales'][lq2].companies&&x.metrics['Total Sales'][lq2].companies[x.company];
     var _n=x.metrics['Net Profit %']&&x.metrics['Net Profit %'][lq2]&&x.metrics['Net Profit %'][lq2].companies&&x.metrics['Net Profit %'][lq2].companies[x.company];
-    if(_r!=null&&_r>0&&_n!=null){_npSeen[x.company]=true;totalNP+=(_r*_n);}
+    if(_r!=null&&_r>0&&_n!=null){_npSeen[x.company]=true;totalNP+=(_r*_n);_npCount++;}
   });
   var tileGrid=document.createElement('div');
   tileGrid.style.cssText='display:grid;grid-template-columns:repeat(auto-fill,minmax(155px,1fr));gap:10px;margin-bottom:16px';
   var tiles=[
     {l:'Total Revenue',v:rev?fv(rev.sum,'$'):' - ',sub:_reportingN+' companies reporting',c:'var(--n5)'},
-    {l:'Total Net Profit',v:totalNP>0?fv(totalNP,'$'):' - ',sub:np?'Avg '+fv(np.avg,'%')+' net margin':'',c:totalNP>0?(np&&np.avg>=0.08?'var(--g6)':np&&np.avg>=0.03?'var(--am)':'var(--re)'):'var(--tx3)'},
+    {l:'Total Net Profit',v:_npCount>0?fv(totalNP,'$'):' - ',sub:np?'Avg '+fv(np.avg,'%')+' net margin':'',c:_npCount>0?(totalNP<0?'var(--re)':(np&&np.avg>=0.08?'var(--g6)':np&&np.avg>=0.03?'var(--am)':'var(--re)')):'var(--tx3)'},
     {l:'Avg Revenue',v:rev?fv(rev.avg,'$'):' - ',sub:'Per company',c:'var(--n5)'},
     {l:'Avg Gross Profit',v:gp?fv(gp.avg,'%'):' - ',sub:rev?'Avg $'+Math.round(rev.avg*gp.avg).toLocaleString():'',c:gp&&gp.avg>=0.4?'var(--g6)':'var(--n5)'},
     {l:'Avg Direct Labor',v:dl?fv(dl.avg,'%'):' - ',sub:rev?'Avg $'+Math.round(rev.avg*dl.avg).toLocaleString():'',c:dl&&dl.avg<=0.3?'var(--g6)':dl&&dl.avg<=0.38?'var(--am)':'var(--re)'},
@@ -17563,7 +17577,7 @@ function _qotqRepair(q){
 // Admin settings that used to live only in the browser that made them. They're shared
 // with everyone through the website (and restored into each browser's storage on load).
 var _ACE_SHARED_LS=["ace_submission_links","ace_contact_emails","ace_locs","ace_metric_excl","ace_metric_excl_q",
-  "ace_manual_subs","ace_tab_prefs","ace_action_items","ace_present_hidden_metrics","ace_present_quarters_back","ace_present_order","ace_re_deadline"];
+  "ace_manual_subs","ace_tab_prefs","ace_action_items","ace_present_hidden_metrics","ace_present_gpa_ok","ace_present_quarters_back","ace_present_order","ace_re_deadline"];
 var _ACE_SHARED_LS_PREFIX=["ace_logo_"];
 function _aceIsSharedKey(k){return _ACE_SHARED_LS.indexOf(k)!==-1||_ACE_SHARED_LS_PREFIX.some(function(p){return k.indexOf(p)===0;});}
 function _aceCollectSettings(){
