@@ -1644,7 +1644,7 @@ button.tab[data-userhide]{display:none!important;}
         <div style="font-size:11px;color:var(--tx3)">Add questionnaire or submission links. Links are global - they appear for every company in every group.</div>
       </div>
     </div>
-    <div class="card mb4" style="padding:18px 20px">
+    <div class="card mb4" id="slAddCard" style="padding:18px 20px">
       <div class="ct" style="margin-bottom:14px;font-size:13px">Add a Link</div>
       <div style="display:grid;grid-template-columns:1fr 1fr auto;gap:10px;align-items:end">
         <div>
@@ -1657,6 +1657,8 @@ button.tab[data-userhide]{display:none!important;}
         </div>
         <button onclick="addSubLink()" style="padding:8px 18px;background:var(--n5);color:#fff;border:none;border-radius:7px;font-size:12px;font-weight:600;cursor:pointer;white-space:nowrap;font-family:inherit">Add Link</button>
       </div>
+      <div id="slTargetHost"></div>
+      <div id="slStatus" style="display:none;margin-top:8px;font-size:11px;font-weight:600"></div>
     </div>
     <div id="slGrid" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:12px"></div>
     <div id="slEmpty" style="padding:60px 0;text-align:center;color:var(--tx4);font-size:13px">
@@ -11215,12 +11217,13 @@ function renderNetOverview(){
     slSec.appendChild(slHdr);
     // "Add to all" card
     var addCard=document.createElement("div");addCard.id="ovAddToAllCard";addCard.className="card mb4";addCard.style.cssText="padding:16px 20px;";
-    addCard.innerHTML='<div class="ct" style="margin-bottom:12px;font-size:12px">Add a Link (Global - appears for all companies)</div>'
+    addCard.innerHTML='<div class="ct" style="margin-bottom:12px;font-size:12px">Add a Link</div>'
       +'<div style="display:grid;grid-template-columns:1fr 1fr auto;gap:10px;align-items:end">'
       +'<div><label style="font-size:10px;font-weight:700;color:var(--tx3);text-transform:uppercase;letter-spacing:.06em;display:block;margin-bottom:4px">Label</label><input id="ovSlLabel" type="text" placeholder="e.g. Q2 2026 Financials" style="width:100%;padding:7px 9px;border:1px solid var(--bd);border-radius:6px;background:var(--surf2);font-family:inherit;font-size:12px;color:var(--tx);box-sizing:border-box"></div>'
       +'<div><label style="font-size:10px;font-weight:700;color:var(--tx3);text-transform:uppercase;letter-spacing:.06em;display:block;margin-bottom:4px">URL</label><input id="ovSlUrl" type="url" placeholder="https://..." style="width:100%;padding:7px 9px;border:1px solid var(--bd);border-radius:6px;background:var(--surf2);font-family:inherit;font-size:12px;color:var(--tx);box-sizing:border-box"></div>'
       +'<button onclick="addSubLinkFromOverview()" style="padding:7px 16px;background:var(--n5);color:#fff;border:none;border-radius:6px;font-size:12px;font-weight:600;cursor:pointer;white-space:nowrap;font-family:inherit">Add Link</button>'
       +'</div>'
+      +'<div id="ovSlTargetHost"></div>'
       +'<div id="ovSlStatus" style="display:none;margin-top:8px;font-size:11px;color:var(--g6);font-weight:600"></div>';
     slSec.appendChild(addCard);
     var slGrid=document.createElement("div");slGrid.id="ovSubLinksGrid";slGrid.style.cssText="display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:12px;";
@@ -16291,7 +16294,9 @@ function renderReminderEmails(){
 
   // Get form URLs from SUBMISSION_LINKS
   var finLink=null,gpaLink=null;
-  (SUBMISSION_LINKS||[]).forEach(function(l){
+  var _slPool=(SUBMISSION_LINKS||[]).filter(function(l){return _slTargets(l).all;});
+  if(!_slPool.length)_slPool=SUBMISSION_LINKS||[];
+  _slPool.forEach(function(l){
     if(l.label&&l.label.toLowerCase().indexOf('financial')!==-1)finLink=l;
     else if(l.label&&(l.label.toLowerCase().indexOf('progress')!==-1||l.label.toLowerCase().indexOf('gpa')!==-1))gpaLink=l;
   });
@@ -16312,6 +16317,20 @@ function renderReminderEmails(){
   function tplGpa(co,dl){
     return co+',\n\nThis is the FINAL reminder request for your '+CQ+' progress report GPA, dates ranging from July 1, '+prevYr+', to June 30, '+yr+', 12-months trailing.\n\nACE Progress Report Link:\n\n'+gpaLabel+' – Fill out form\n'+gpaUrl+'\n\nDeadline to submit this form is '+dl+'.\n\nPlease submit before your peer group meeting next week!\n\nThanks,';
   }
+
+  // A link aimed at one company or at chosen groups replaces the general one in that company's reminder.
+  var _t0={both:tplBoth,fin:tplFin,gpa:tplGpa};
+  function _perCo(t,co){
+    var f=_slBestFor(co,'financial'),g=_slBestFor(co,'progress');
+    if(f&&finUrl&&f.url!==finUrl)t=t.split(finUrl).join(f.url);
+    if(f&&finLabel&&f.label!==finLabel)t=t.split(finLabel).join(f.label);
+    if(g&&gpaUrl&&g.url!==gpaUrl)t=t.split(gpaUrl).join(g.url);
+    if(g&&gpaLabel&&g.label!==gpaLabel)t=t.split(gpaLabel).join(g.label);
+    return t;
+  }
+  tplBoth=function(co,dl){return _perCo(_t0.both(co,dl),co);};
+  tplFin=function(co,dl){return _perCo(_t0.fin(co,dl),co);};
+  tplGpa=function(co,dl){return _perCo(_t0.gpa(co,dl),co);};
 
   // Determine active group filter
   var isNetwork=(S.group==='__NETWORK__'||!S.group);
@@ -17160,6 +17179,108 @@ var SUBMISSION_LINKS=(function(){
 })();
 function _saveSubLinks(){try{localStorage.setItem('ace_submission_links',JSON.stringify(SUBMISSION_LINKS));}catch(e){}}
 
+// ── Submission link targets ────────────────────────────────────────────────────────
+// A link goes to everyone, to every company in the groups you tick, or to chosen companies.
+// Stored as {label,url,scope,groups?,companies?}. (Older links: scope 'all' or one company name.)
+function _slTargets(l){
+  var g=Array.isArray(l.groups)?l.groups.filter(Boolean):[],c=Array.isArray(l.companies)?l.companies.filter(Boolean):[];
+  if(l.scope&&l.scope!=='all'&&l.scope!=='groups'&&c.indexOf(l.scope)===-1)c=c.concat([l.scope]);
+  return {all:!g.length&&!c.length,groups:g,companies:c};
+}
+function _slSameCo(a,b){return String(a).trim().toLowerCase()===String(b).trim().toLowerCase();}
+function _slCompanyGroups(co){
+  return Object.keys(DB.groups||{}).filter(function(g){return (DB.groups[g].companies||[]).some(function(c){return c!=="Average"&&c!=="Averages"&&_slSameCo(c,co);});});
+}
+function _slVisibleFor(l,co,grp){
+  var t=_slTargets(l);if(t.all)return true;
+  if(co&&co!=="__ALL__"&&t.companies.some(function(x){return _slSameCo(x,co);}))return true;
+  if(t.groups.length){
+    if(grp&&grp!=="__NETWORK__"&&t.groups.indexOf(grp)!==-1)return true;
+    if(co&&co!=="__ALL__")return _slCompanyGroups(co).some(function(g){return t.groups.indexOf(g)!==-1;});
+  }
+  return false;
+}
+function _slTargetLabel(l){
+  var t=_slTargets(l);if(t.all)return"All companies";var p=[];
+  if(t.groups.length)p.push((t.groups.length===1?"Group: ":"Groups: ")+t.groups.join(", "));
+  if(t.companies.length)p.push((t.companies.length===1?"Company: ":"Companies: ")+t.companies.join(", "));
+  return p.join(" · ");
+}
+// The best link of a kind ("financial" / "progress") for one company: its own, else its group's, else the general one.
+function _slBestFor(co,kind){
+  var best=null,rank=-1;
+  (SUBMISSION_LINKS||[]).forEach(function(l,i){
+    var lb=(l.label||"").toLowerCase();
+    var isFin=lb.indexOf("financial")!==-1,isGpa=lb.indexOf("progress")!==-1||lb.indexOf("gpa")!==-1;
+    if(kind==="financial"?!isFin:!(isGpa&&!isFin))return;
+    if(!_slVisibleFor(l,co,null))return;
+    var t=_slTargets(l),r=t.all?0:(t.groups.length&&!t.companies.length?1:2);
+    if(r>=rank){rank=r;best=l;}
+  });
+  return best;
+}
+function _slPickerRefresh(pfx,defMode,defCo){
+  var host=document.getElementById(pfx+"TargetHost");if(!host)return;
+  var key=defMode+"|"+(defCo||"")+"|"+Object.keys(DB.groups||{}).length;
+  if(host.getAttribute("data-key")===key&&host.firstChild)return;
+  host.setAttribute("data-key",key);
+  var lbl='display:inline-flex;align-items:center;gap:5px;margin-right:16px;cursor:pointer;font-size:11px;color:var(--tx2)';
+  var groups=Object.keys(DB.groups||{}).sort();
+  var cos=[];groups.forEach(function(g){(DB.groups[g].companies||[]).forEach(function(c){if(c!=="Average"&&c!=="Averages"&&!cos.some(function(x){return x.c===c;}))cos.push({c:c,g:g});});});
+  cos.sort(function(a,b){return a.c.localeCompare(b.c);});
+  host.innerHTML='<div style="margin-top:12px;padding-top:10px;border-top:1px solid var(--bd2)">'
+   +'<div style="font-size:10px;font-weight:700;color:var(--tx3);text-transform:uppercase;letter-spacing:.06em;margin-bottom:6px">Send this link to</div>'
+   +'<label style="'+lbl+'"><input type="radio" name="'+pfx+'Mode" value="all"> All companies</label>'
+   +'<label style="'+lbl+'"><input type="radio" name="'+pfx+'Mode" value="groups"> Selected groups</label>'
+   +'<label style="'+lbl+'"><input type="radio" name="'+pfx+'Mode" value="company"> One company</label>'
+   +'<div id="'+pfx+'GroupsBox" style="display:none;margin-top:8px;flex-wrap:wrap;gap:6px 16px">'
+   +groups.map(function(g){return '<label style="'+lbl+'margin-right:0"><input type="checkbox" class="'+pfx+'Grp" value="'+g.replace(/"/g,"&quot;")+'"> ACE '+g.replace(/[<>&]/g,"")+'</label>';}).join("")+'</div>'
+   +'<div id="'+pfx+'CoBox" style="display:none;margin-top:8px"><select id="'+pfx+'CoSel" style="padding:6px 8px;border:1px solid var(--bd);border-radius:6px;background:var(--surf2);font-family:inherit;font-size:12px;color:var(--tx);max-width:100%">'
+   +cos.map(function(x){return '<option value="'+x.c.replace(/"/g,"&quot;")+'">'+x.c.replace(/[<>&]/g,"")+' ('+x.g.replace(/[<>&]/g,"")+')</option>';}).join("")+'</select></div></div>';
+  function sync(){
+    var m=(host.querySelector('input[name="'+pfx+'Mode"]:checked')||{}).value||"all";
+    host.querySelector("#"+pfx+"GroupsBox").style.display=m==="groups"?"flex":"none";
+    host.querySelector("#"+pfx+"CoBox").style.display=m==="company"?"block":"none";
+  }
+  host.querySelectorAll('input[name="'+pfx+'Mode"]').forEach(function(r){r.addEventListener("change",sync);});
+  var mode=defMode||"all";
+  var r0=host.querySelector('input[name="'+pfx+'Mode"][value="'+mode+'"]');if(r0)r0.checked=true;
+  if(defCo){var sel=host.querySelector("#"+pfx+"CoSel");if(sel)sel.value=defCo;}
+  sync();
+}
+function _slPickerGet(pfx){
+  var host=document.getElementById(pfx+"TargetHost");
+  if(!host||!host.firstChild)return {mode:"all",groups:[],company:""};
+  var m=(host.querySelector('input[name="'+pfx+'Mode"]:checked')||{}).value||"all";
+  return {mode:m,
+    groups:[].slice.call(host.querySelectorAll("."+pfx+"Grp:checked")).map(function(c){return c.value;}),
+    company:(host.querySelector("#"+pfx+"CoSel")||{}).value||""};
+}
+// Build the link from the picker; null (and a message) when the choice is incomplete.
+function _slBuild(label,url,pfx,statusEl){
+  var tg=_slPickerGet(pfx),link={label:label,url:url,scope:"all"};
+  if(tg.mode==="groups"){
+    if(!tg.groups.length){_slMsg(statusEl,"Tick at least one group to send this link to.",true);return null;}
+    link.groups=tg.groups;link.scope="groups";
+  }else if(tg.mode==="company"){
+    if(!tg.company){_slMsg(statusEl,"Pick the company to send this link to.",true);return null;}
+    link.companies=[tg.company];link.scope=tg.company;
+  }
+  return link;
+}
+function _slMsg(el,txt,bad){if(!el)return;el.style.display="block";el.style.color=bad?"var(--re)":"var(--g6)";el.textContent=txt;}
+// After adding: say plainly whether it reached the website for everyone.
+function _slReport(statusEl,link){
+  var who=_slTargetLabel(link);
+  if(!statusEl)return;
+  _slMsg(statusEl,'Added "'+link.label+'" ('+who+') — saving for everyone…',false);statusEl.style.color="var(--tx3)";
+  if(window.ACE_ADMIN!==true){_slMsg(statusEl,'Added on this screen only — only admin sign-ins can save links for everyone.',true);return;}
+  Promise.resolve(typeof _acePushShared==="function"?_acePushShared(true):false).then(function(ok){
+    if(ok){_slMsg(statusEl,'✓ "'+link.label+'" saved for everyone — '+who+'.',false);setTimeout(function(){statusEl.style.display="none";},9000);}
+    else _slMsg(statusEl,'⚠ NOT saved for everyone: '+(window._aceLastPushReason||"the website did not accept it")+'. Your link is kept here and will be sent again the next time you sign in as admin.',true);
+  });
+}
+
 function renderSubLinks(){
   var grid=document.getElementById('slGrid');
   var empty=document.getElementById('slEmpty');
@@ -17167,9 +17288,13 @@ function renderSubLinks(){
   grid.innerHTML='';
   // In network mode show all links; in company mode show global + this company's links
   var isNet=S.group==='__NETWORK__';
+  var _canEdit=window.ACE_ADMIN===true;   // companies and facilitators only see their links
+  var _ac=document.getElementById('slAddCard');if(_ac)_ac.style.display=_canEdit?'':'none';
+  var _coOk=S.company&&S.company!=='__ALL__'&&!isNet;
+  _slPickerRefresh('sl',_coOk?'company':'all',_coOk?S.company:'');
   var visible=SUBMISSION_LINKS.map(function(lnk,i){return{lnk:lnk,idx:i};}).filter(function(x){
     if(isNet)return true;
-    return !x.lnk.scope||x.lnk.scope==='all'||x.lnk.scope===S.company;
+    return _slVisibleFor(x.lnk,S.company,S.group);
   });
   if(!visible.length){if(empty)empty.style.display='block';return;}
   if(empty)empty.style.display='none';
@@ -17179,8 +17304,8 @@ function renderSubLinks(){
     card.className='card';
     card.style.cssText='padding:14px 16px;display:flex;flex-direction:column;gap:10px';
     var domain='';try{domain=new URL(lnk.url).hostname;}catch(e){}
-    var scopeIsAll=(!lnk.scope||lnk.scope==='all');
-    var scopeLabel=scopeIsAll?'All companies':lnk.scope;
+    var scopeIsAll=_slTargets(lnk).all;
+    var scopeLabel=_slTargetLabel(lnk);
     var scopeColor=scopeIsAll?'var(--g6)':'var(--n5)';
     var showScope=isNet||!scopeIsAll;
     card.innerHTML=
@@ -17197,7 +17322,7 @@ function renderSubLinks(){
       '<div style="display:flex;gap:8px">'+
         '<a href="'+lnk.url+'" target="_blank" rel="noopener" style="flex:1;text-align:center;padding:7px;background:var(--n5);color:#fff;border-radius:7px;font-size:11px;font-weight:600;text-decoration:none">Open Link</a>'+
         '<button onclick="copySubLink(\''+lnk.url.replace(/'/g,"\\'")+'\')" style="padding:7px 12px;background:var(--surf2);border:1px solid var(--bd);border-radius:7px;cursor:pointer;color:var(--tx2);font-size:11px;font-family:inherit">Copy</button>'+
-        '<button onclick="removeSubLink('+idx+')" style="padding:7px 10px;background:transparent;border:1px solid var(--bd);border-radius:7px;cursor:pointer;color:var(--tx3);font-size:11px;font-family:inherit" title="Remove">&#x2715;</button>'+
+        (_canEdit?'<button onclick="removeSubLink('+idx+')" style="padding:7px 10px;background:transparent;border:1px solid var(--bd);border-radius:7px;cursor:pointer;color:var(--tx3);font-size:11px;font-family:inherit" title="Remove">&#x2715;</button>':'')+
       '</div>';
     grid.appendChild(card);
   });
@@ -17208,14 +17333,15 @@ function addSubLink(){
   var url=document.getElementById('slUrl').value.trim();
   if(!label||!url)return;
   if(!/^https?:\/\//i.test(url))url='https://'+url;
-  // Scope: if viewing a specific company, link belongs to that company only; if network/overall, it's global
-  var scope=(S.group==='__NETWORK__'||!S.company||S.company==='__ALL__')?'all':S.company;
-  SUBMISSION_LINKS.push({label:label,url:url,scope:scope});
+  var st=document.getElementById('slStatus');
+  var link=_slBuild(label,url,'sl',st);if(!link)return;       // who it goes to comes from "Send this link to"
+  SUBMISSION_LINKS.push(link);
   _saveSubLinks();
   document.getElementById('slLabel').value='';
   document.getElementById('slUrl').value='';
   renderSubLinks();
   renderOverviewSubLinks();
+  _slReport(st,link);
 }
 
 function addSubLinkFromOverview(){
@@ -17223,14 +17349,15 @@ function addSubLinkFromOverview(){
   var url=document.getElementById('ovSlUrl').value.trim();
   if(!label||!url)return;
   if(!/^https?:\/\//i.test(url))url='https://'+url;
-  SUBMISSION_LINKS.push({label:label,url:url,scope:'all'});
+  var st=document.getElementById('ovSlStatus');
+  var link=_slBuild(label,url,'ovSl',st);if(!link)return;
+  SUBMISSION_LINKS.push(link);
   _saveSubLinks();
   document.getElementById('ovSlLabel').value='';
   document.getElementById('ovSlUrl').value='';
   renderOverviewSubLinks();
   renderSubLinks();
-  var st=document.getElementById('ovSlStatus');
-  if(st){st.textContent='✓ "'+label+'" added to all companies across every group.';st.style.display='block';setTimeout(function(){st.style.display='none';},4000);}
+  _slReport(st,link);
 }
 
 function renderOverviewSubLinks(){
@@ -17241,9 +17368,10 @@ function renderOverviewSubLinks(){
   if(!grid)return;
   grid.innerHTML='';
   var isNet2=S.group==='__NETWORK__';
+  if(isNet2)_slPickerRefresh('ovSl','all','');
   var ovVisible=SUBMISSION_LINKS.filter(function(lnk){
     if(isNet2)return true;
-    return !lnk.scope||lnk.scope==='all'||lnk.scope===S.company;
+    return _slVisibleFor(lnk,S.company,S.group);
   });
   if(!ovVisible.length){
     if(empty)empty.style.display='block';
@@ -17261,7 +17389,7 @@ function renderOverviewSubLinks(){
       '</div>'+
       '<div style="flex:1;min-width:0">'+
         '<div style="font-size:12px;font-weight:700;color:var(--tx);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">'+lnk.label+'</div>'+
-        '<div style="font-size:10px;color:var(--tx4)">'+domain+'</div>'+
+        '<div style="font-size:10px;color:var(--tx4)">'+domain+(isNet2?' · <span style="font-weight:700;color:'+(_slTargets(lnk).all?'var(--g6)':'var(--n5)')+'">'+_slTargetLabel(lnk).replace(/[<>&]/g,"")+'</span>':'')+'</div>'+
       '</div>'+
       '<a href="'+lnk.url+'" target="_blank" rel="noopener" style="flex-shrink:0;padding:6px 12px;background:var(--n5);color:#fff;border-radius:6px;font-size:11px;font-weight:600;text-decoration:none;white-space:nowrap">Open</a>';
     grid.appendChild(card);
@@ -17269,9 +17397,10 @@ function renderOverviewSubLinks(){
 }
 
 function removeSubLink(idx){
+  if(window.ACE_ADMIN!==true)return;
   SUBMISSION_LINKS.splice(idx,1);
   _saveSubLinks();
-  renderSubLinks();
+  renderSubLinks();renderOverviewSubLinks();
 }
 
 function copySubLink(url){
@@ -17443,7 +17572,9 @@ function _authEnter(who,grp){
     _aceSharedToast("Couldn't load the newest shared data from the website ("+window._aceSharedErr.slice(0,90)+"). Showing the data built into this page"+(q?" ("+q+")":"")+".",true);
     var t=document.getElementById("aceSharedToast");if(t){clearTimeout(t._h);t.style.maxWidth="440px";t._h=setTimeout(function(){t.remove();},20000);}
   },900);}
-  if(who==="ACE"){if(gate)gate.style.display="none";if(grp&&DB.groups[grp])S.group=grp;init();_authLabelSignOut();return true;}
+  if(who==="ACE"){if(gate)gate.style.display="none";if(grp&&DB.groups[grp])S.group=grp;init();_authLabelSignOut();
+    try{if(window.ACE_ADMIN===true&&localStorage.getItem("acesync_pending")==="1")setTimeout(function(){_acePushShared(true);},2500);}catch(e){}
+    return true;}
   var match=_authCompanyFor(who,grp);
   if(!match&&!grp){   // (only without a chosen group, e.g. an ACE preview link — a password sign-in always picks a group)
     // A company whose only roster is a group removed from the dashboard (Manage roster →
@@ -17588,16 +17719,18 @@ function _aceCollectSettings(){
   try{out["ace_locs"]=JSON.stringify(ACE_LOCATIONS||{});}catch(e){}
   return out;
 }
+function _slKeepLocal(){try{return localStorage.getItem("acesync_pending")==="1";}catch(e){return false;}}
 function _aceApplySettings(st){
   if(!st||typeof st!=="object")return;
+  var _keepLinks=_slKeepLocal()&&!!localStorage.getItem("ace_submission_links");   // links added here that the website hasn't accepted yet
   window._aceApplyingShared=true;
   try{
     // Replace this browser's copies of the shared settings with the website's.
-    var drop=[];for(var i=0;i<localStorage.length;i++){var k=localStorage.key(i);if(k&&_aceIsSharedKey(k)&&!(k in st))drop.push(k);}
+    var drop=[];for(var i=0;i<localStorage.length;i++){var k=localStorage.key(i);if(k&&_aceIsSharedKey(k)&&!(k in st)&&!(_keepLinks&&k==="ace_submission_links"))drop.push(k);}
     drop.forEach(function(k){localStorage.removeItem(k);});
-    Object.keys(st).forEach(function(k){if(_aceIsSharedKey(k)&&st[k]!=null)localStorage.setItem(k,st[k]);});
+    Object.keys(st).forEach(function(k){if(_keepLinks&&k==="ace_submission_links")return;if(_aceIsSharedKey(k)&&st[k]!=null)localStorage.setItem(k,st[k]);});
   }catch(e){}
-  try{if(st.ace_submission_links)SUBMISSION_LINKS=JSON.parse(st.ace_submission_links)||[];}catch(e){}
+  try{if(st.ace_submission_links&&!_keepLinks)SUBMISSION_LINKS=JSON.parse(st.ace_submission_links)||[];}catch(e){}
   try{if(st.ace_contact_emails)CONTACT_EMAILS=JSON.parse(st.ace_contact_emails)||{};}catch(e){}
   try{if(st.ace_locs)ACE_LOCATIONS=JSON.parse(st.ace_locs)||{};}catch(e){}
   window._aceApplyingShared=false;
@@ -17612,7 +17745,7 @@ function _aceApplySharedExtras(p){
   function union(a,b,key){var seen={},out=[];(a||[]).concat(b||[]).forEach(function(x){var k=key(x);if(!seen[k]){seen[k]=1;out.push(x);}});return out;}
   try{BASE_DB.roster_removed=union(BASE_DB.roster_removed,d.roster_removed,function(x){return x.g+"|"+x.c;});}catch(e){}
   try{BASE_DB.data_removed=union(BASE_DB.data_removed,d.data_removed,function(x){return [x.g,x.co,x.mk,x.q].join("|");});}catch(e){}
-  try{if(Array.isArray(p.links))SUBMISSION_LINKS=p.links;}catch(e){}
+  try{if(Array.isArray(p.links)&&!_slKeepLocal())SUBMISSION_LINKS=p.links;}catch(e){}
   try{if(p.contacts&&typeof p.contacts==="object")CONTACT_EMAILS=p.contacts;}catch(e){}
   if(p.settings)_aceApplySettings(p.settings);
   try{if(p.pdfs&&typeof p.pdfs==="object")SUBMITTED_PDFS=p.pdfs;}catch(e){}
@@ -17629,7 +17762,7 @@ function _aceApplyShared(p){
   if(p.auth&&p.auth.salt&&p.auth.master)ACE_AUTH=p.auth;
   try{if(p.tsub&&typeof p.tsub==="object"){TSUB_COMPLETION=p.tsub;localStorage.setItem("ace_tsub_completion",JSON.stringify(p.tsub));}}catch(e){}
   try{if(p.tsubImports&&typeof p.tsubImports==="object"){TSUB_IMPORT_DATES=p.tsubImports;localStorage.setItem("ace_tsub_imports",JSON.stringify(p.tsubImports));}}catch(e){}
-  try{if(Array.isArray(p.links))SUBMISSION_LINKS=p.links;}catch(e){}
+  try{if(Array.isArray(p.links)&&!_slKeepLocal())SUBMISSION_LINKS=p.links;}catch(e){}
   try{if(p.contacts&&typeof p.contacts==="object")CONTACT_EMAILS=p.contacts;}catch(e){}
   if(p.settings)_aceApplySettings(p.settings);
   try{if(p.pdfs&&typeof p.pdfs==="object")SUBMITTED_PDFS=p.pdfs;}catch(e){}
@@ -17688,7 +17821,7 @@ async function _acePushRun(){
     }
     if(base){
       var key="";try{key=sessionStorage.getItem(_ACE_ADMIN_PW_KEY)||"";}catch(e){}
-      if(!key)_aceSharedToast("Not shared — sign out and sign back in with an admin password, then sync again.",true);
+      if(!key){window._aceLastPushReason="you're not signed in with an admin password (sign out, then sign back in as admin)";_aceSharedToast("Not shared — sign out and sign back in with an admin password, then sync again.",true);try{localStorage.setItem("acesync_pending","1");}catch(e){}}
       if(key){
         try{applyMetricExclusions();}catch(e){}
         var db=_aceDbForSaving();   // before removals, so Restore always works
@@ -17702,18 +17835,23 @@ async function _acePushRun(){
         var r=await fetch(base+"/api/data",{method:"POST",headers:{"content-type":"application/octet-stream","x-ace-admin":key},body:body});
         var j={};try{j=await r.json();}catch(e){}
         if(r.ok&&j.ok){
-          ok=true;window._aceSharedAt=Date.parse(j.at)||Date.now();
+          ok=true;window._aceSharedAt=Date.parse(j.at)||Date.now();window._aceLastPushReason="";
+          try{localStorage.removeItem("acesync_pending");}catch(e){}
           _aceSharedToast("✓ Shared with everyone on the website");
         }else if(r.status===401){
+          window._aceLastPushReason="the website didn't accept this admin sign-in (sign out and back in with an admin password)";
           _aceSharedToast("Not shared — the website didn't accept this admin sign-in. Sign out and back in with an admin password.",true);
         }else if(r.status===404){
+          window._aceLastPushReason="the website doesn't have live sharing set up (api/data.js is missing from the published site)";
           _aceSharedToast("Not shared — the website doesn't have live sharing yet (publish the latest site first).",true);
         }else{
+          window._aceLastPushReason=(j.error||("website error "+r.status));
           _aceSharedToast("Not shared — "+(j.error||("website error "+r.status)),true);
         }
+        if(!ok)try{localStorage.setItem("acesync_pending","1");}catch(e){}
       }
     }
-  }catch(e){console.warn("Share failed:",e);_aceSharedToast("Not shared — couldn't reach the website.",true);}
+  }catch(e){console.warn("Share failed:",e);window._aceLastPushReason="couldn't reach the website";try{localStorage.setItem("acesync_pending","1");}catch(x){}_aceSharedToast("Not shared — couldn't reach the website.",true);}
   _acePushBusy=false;
   waiters.forEach(function(w){w(ok);});
 }
