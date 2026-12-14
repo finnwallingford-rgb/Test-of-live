@@ -20,6 +20,12 @@
 const crypto = require("crypto");
 
 const PREFIX = "ace-shared/data-";
+// A small fixed-name file that always says which data file is newest. Reading it is a plain
+// (CDN-cached) download, so checking for new data no longer "lists" the store — listing is
+// the expensive operation that used up the free plan and got the store blocked.
+const POINTER = "ace-shared/latest.json";
+let memo = null;     // {url, at, until} — this server instance's last answer
+let blobHost = "";   // e.g. abcd1234.public.blob.vercel-storage.com
 const MAX_BYTES = 4400000; // Vercel request body limit is 4.5 MB (the gzipped data is far smaller)
 
 // sha256("ace-admin|" + admin password, exact capitalisation) — the same list as in the dashboard page.
@@ -105,6 +111,26 @@ async function listAll(auth) {
   return all;
 }
 
+// The store's public web address: remembered from a save/list, else worked out from its id.
+function guessHost(auth) {
+  if (blobHost) return blobHost;
+  let id = String(process.env.BLOB_STORE_ID || "").trim().replace(/^store_/, "");
+  if (!id) { const m = /^vercel_blob_rw_([a-z0-9]+)_/i.exec((auth && auth.headers && String(auth.headers.authorization || "").replace(/^Bearer /, "")) || ""); if (m) id = m[1]; }
+  return id ? id.toLowerCase() + ".public.blob.vercel-storage.com" : "";
+}
+async function readPointer(auth) {
+  const host = guessHost(auth);
+  if (!host) return null;
+  const r = await fetch("https://" + host + "/" + POINTER, { signal: AbortSignal.timeout(15000) });
+  if (r.status === 404) return null;
+  const text = await r.text();
+  if (!r.ok) throw new Error("storage said: " + text.slice(0, 200) + " (" + r.status + ")");
+  let p; try { p = JSON.parse(text); } catch (e) { return null; }
+  if (!p || !p.url) return null;
+  blobHost = host;
+  return p;
+}
+
 async function readBody(req) {
   if (Buffer.isBuffer(req.body)) return req.body;          // already read by the platform
   const chunks = [];
@@ -130,9 +156,20 @@ async function handler(req, res) {
   }
 
   if (req.method === "GET") {
-    const all = await listAll(auth);
-    if (!all.length) return send(res, 200, { url: null });
-    return send(res, 200, { url: all[0].url, at: new Date(all[0].uploadedAt).toISOString() });
+    // Let Vercel's CDN answer repeat checks for a minute (most checks never reach this code).
+    res.setHeader("Cache-Control", "public, max-age=0, s-maxage=60, stale-while-revalidate=600");
+    if (memo && memo.until > Date.now()) return send(res, 200, { url: memo.url, at: memo.at });
+    let out = await readPointer(auth);
+    if (!out) {
+      // No pointer yet (data saved before this version): list once, then remember it.
+      const all = await listAll(auth);
+      if (all.length) {
+        try { blobHost = new URL(all[0].url).host; } catch (e) {}
+        out = { url: all[0].url, at: new Date(all[0].uploadedAt).toISOString() };
+      } else out = { url: null };
+    }
+    memo = { url: out.url, at: out.at, until: Date.now() + 60000 };
+    return send(res, 200, out.url ? { url: out.url, at: out.at } : { url: null });
   }
 
   if (req.method === "POST") {
@@ -148,13 +185,31 @@ async function handler(req, res) {
       body,
       headers: { "x-vercel-blob-access": "public", "x-content-type": "application/octet-stream", "x-add-random-suffix": "1" },
     });
-    // Keep the five newest copies (older ones are only a safety net).
+    try { blobHost = new URL(put.url).host; } catch (e) {}
+    // Point "latest" at the new copy; keep the four before it as a safety net, delete older ones.
+    const prev = (await readPointer(auth).catch(() => null)) || {};
+    const keep = [prev.url].concat(prev.older || []).filter(Boolean);
+    const older = keep.slice(0, 4), drop = keep.slice(4);
+    // The pointer only speeds up reads. If writing it fails the save still succeeded: remove any old
+    // pointer (so readers fall back to listing and still find the newest copy) and carry on.
+    let pointerOk = true;
     try {
-      const old = (await listAll(auth)).slice(5).map((b) => b.url);
-      if (old.length) {
-        await blobApi(auth, "/delete", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ urls: old }) });
-      }
-    } catch (e) {}
+      await blobApi(auth, "/?" + new URLSearchParams({ pathname: POINTER }).toString(), {
+        method: "PUT",
+        body: JSON.stringify({ url: put.url, at, older }),
+        headers: { "x-vercel-blob-access": "public", "x-content-type": "application/json",
+                   "x-add-random-suffix": "0", "x-allow-overwrite": "1", "x-cache-control-max-age": "60" },
+      });
+    } catch (e) {
+      pointerOk = false;
+      try {
+        if (blobHost) await blobApi(auth, "/delete", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ urls: ["https://" + blobHost + "/" + POINTER] }) });
+      } catch (x) {}
+    }
+    memo = pointerOk ? { url: put.url, at, until: Date.now() + 60000 } : null;
+    if (pointerOk && drop.length) {
+      try { await blobApi(auth, "/delete", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ urls: drop }) }); } catch (e) {}
+    }
     return send(res, 200, { ok: true, url: put.url, at });
   }
 
