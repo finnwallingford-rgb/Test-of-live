@@ -1947,6 +1947,13 @@ var GROUPS_PINNED_LAST=["Leaders circle"];
 // Leader's Circle: Finance — the only companies on the "Leaders circle" roster (login and dashboard).
 // Excel syncs keep this roster; companies not on the ACE Leaders circle tab keep their values.
 var GROUP_COMPANY_ALLOWLIST={"Leaders circle":["Benson Landscape & Design", "Matthews Landscape", "Bonick Landscaping", "Summit Landscape", "Outback Landscape", "G&G Landscape Solutions", "Sunline Landscapes"]};
+// Stable: keeps a ranked list's order but moves pinned groups (Leaders circle) to the end.
+function pinGroupsLast(arr,getG){
+  getG=getG||function(x){return x.g;};
+  var rest=arr.filter(function(x){return GROUPS_PINNED_LAST.indexOf(getG(x))===-1;});
+  var pin=arr.filter(function(x){return GROUPS_PINNED_LAST.indexOf(getG(x))!==-1;});
+  return rest.concat(pin);
+}
 function sortGroupsPinnedLast(keys){
   var rest=keys.filter(function(k){return GROUPS_PINNED_LAST.indexOf(k)===-1;}).sort();
   var pinned=keys.filter(function(k){return GROUPS_PINNED_LAST.indexOf(k)!==-1;}).sort();
@@ -2439,7 +2446,7 @@ function buildQRangeSels(){
       // so Overview/KPIs/benchmarks show that quarter's data instead of the
       // group's true latest — same mechanism Time Machine uses, just driven
       // by the slider instead of a quarter card.
-      S.qPin=(S.group!=="__NETWORK__")?QQ[S.qEnd]:null;
+      S.qPin=(S.group!=="__NETWORK__")?QQ[S.qEnd]:null;S.qPinStart=(S.group!=="__NETWORK__")?QQ[S.qStart]:null;
       updateQSliderUI();
       _renderAfterRangeChange();
     }
@@ -2463,7 +2470,7 @@ function buildQRangeSels(){
       var dS=Math.abs(idx-S.qStart),dE=Math.abs(idx-S.qEnd);
       if(dS<=dE){S.qStart=Math.min(idx,S.qEnd);dragging="s";}
       else{S.qEnd=Math.max(idx,S.qStart);dragging="e";}
-      S.qPin=(S.group!=="__NETWORK__")?QQ[S.qEnd]:null;
+      S.qPin=(S.group!=="__NETWORK__")?QQ[S.qEnd]:null;S.qPinStart=(S.group!=="__NETWORK__")?QQ[S.qStart]:null;
       updateQSliderUI();_renderAfterRangeChange();
       e.preventDefault();
     });
@@ -5721,7 +5728,7 @@ function render(){applyMetricExclusions();_cleanOverlays();var _niBtn=document.g
     if(S.qPin!=null&&QQ.indexOf(S.qPin)!==-1){
       // Pinned to a Time Machine quarter — keep the range ending there instead
       // of snapping back to this company's own true-latest quarter.
-      var _pinIdx=QQ.indexOf(S.qPin);S.qEnd=_pinIdx;S.qStart=Math.max(0,_pinIdx-8);
+      var _pinIdx=QQ.indexOf(S.qPin);S.qEnd=_pinIdx;var _psI=S.qPinStart!=null?QQ.indexOf(S.qPinStart):-1;S.qStart=(_psI>=0&&_psI<=_pinIdx)?_psI:Math.max(0,_pinIdx-8);
     }else{
       var _r=getCompanyQRange();S.qStart=_r.s;S.qEnd=_r.e;
     }
@@ -7527,6 +7534,7 @@ function renderNetIntel(){
       if(av==null&&bv==null)return 0;if(av==null)return 1;if(bv==null)return -1;
       return lbSortHi?bv-av:av-bv;
     });
+    lbData=pinGroupsLast(lbData);
   }
   function lbRender(){
     lbSort();
@@ -7601,7 +7609,7 @@ function renderNetIntel(){
     var sum=Object.values(cos).reduce(function(a,b){return a+(b||0);},0);
     return{g:gn,rev:sum};
   }).filter(function(x){return x.rev>0;});
-  grpRevs.sort(function(a,b){return b.rev-a.rev;});
+  grpRevs.sort(function(a,b){return b.rev-a.rev;});grpRevs=pinGroupsLast(grpRevs);
   var totalRev=grpRevs.reduce(function(a,x){return a+x.rev;},0);
   var revH='<div style="display:flex;height:18px;border-radius:8px;overflow:hidden;margin-bottom:16px">';
   grpRevs.forEach(function(gr,i){var pct=totalRev?gr.rev/totalRev*100:0;revH+='<div style="width:'+pct+'%;background:'+COLORS[i%COLORS.length]+'" title="ACE '+gr.g+': '+fv(gr.rev,"$",true)+'"></div>';});
@@ -8132,8 +8140,7 @@ function renderOverview(){
     // only starts Q2 2025, financials Q2 2024), so start at the first quarter
     // THIS metric actually has any group data for, not literally QQ[0], or the
     // real trend gets squashed into a few pixels after a long flat/empty run.
-    let _spStartIdx=0;for(let _i=0;_i<QQ.length;_i++){if(md[QQ[_i]]){_spStartIdx=_i;break;}}
-    const _spQW=QQ.slice(_spStartIdx,lastDataQIdx(S.group)+1);
+    const _spQW=_trimToDataRange(isGpaMk(m.k)?QQ.filter(gpaQOk):QQ,q=>{const c=md[q]?.companies?.[S.company],g=md[q]?.group_avg,a=DB.ace_averages[m.k]?.[q];return ok(c,m.f)?c:null;});
     const spD=_spQW.map(q=>({co:ok(md[q]?.companies?.[S.company],m.f)?md[q].companies[S.company]:null,avg:ok(md[q]?.group_avg,m.f)?md[q].group_avg:null}));
     const cid="sp_"+m.k.replace(/[^a-z]/gi,"_");
     const card=document.createElement("div");card.className="kc "+m.cls;card.onclick=()=>openDrill(m.k);
@@ -9136,7 +9143,7 @@ function renderBenchKpis(){
     card.appendChild(foot);
     const hint=document.createElement("div");hint.className="khint";hint.textContent="Click for full history";card.appendChild(hint);
     grid.appendChild(card);
-    const qwSpark=isGpaMk(m.k)?getQW().filter(gpaQOk):getQW();
+    const qwSpark=_trimToDataRange(isGpaMk(m.k)?QQ.filter(gpaQOk):QQ,q=>ok(md[q]?.group_avg,m.f)?md[q].group_avg:null);
     const spLabels=qwSpark.map(q=>q.replace(" 20","'"));
     const spD=qwSpark.map(q=>({co:ok(md[q]?.group_avg,m.f)?md[q].group_avg:null,avg:ok(DB.ace_averages[m.k]?.[q],m.f)?DB.ace_averages[m.k][q]:null}));
     setTimeout(()=>drawSpark(cid,spD,NAVY,spLabels),0);
@@ -10581,7 +10588,7 @@ function netGrpRankHTML(mk,f,hi){
     for(var i=QQ.length-1;i>=0;i--){if(gpaR&&!gpaQOk(QQ[i]))break;var qd=g.metrics[mk]&&g.metrics[mk][QQ[i]];if(qd){var vs=Object.values(qd.companies).filter(function(v){return v!=null&&ok(v,f);});if(vs.length){vals=vs;break;}}}
     if(vals.length)entries.push({g:gName,val:vals.reduce(function(a,b){return a+b;})/vals.length});
   });
-  entries.sort(function(a,b){return hi?b.val-a.val:a.val-b.val;});
+  entries.sort(function(a,b){return hi?b.val-a.val:a.val-b.val;});entries=pinGroupsLast(entries);
   var maxV=entries.length?Math.max.apply(null,entries.map(function(e){return Math.abs(e.val);})):0.01;
   var hl=S.netGroup!="__ALL__"?S.netGroup:null;
   return entries.map(function(e,i){
@@ -10817,7 +10824,7 @@ function netCompTable(root,mk,f,hi){
     var vsNet=netAvgV!=null&&ok(netAvgV,f)?((avg-netAvgV)/Math.abs(netAvgV))*100:null;
     rows.push({g:g,avg:avg,med:med,qoq:qoq,vsNet:vsNet,n:vals.length,lqv:lqv});
   });
-  rows.sort(function(a,b){return hi?b.avg-a.avg:a.avg-b.avg;});
+  rows.sort(function(a,b){return hi?b.avg-a.avg:a.avg-b.avg;});rows=pinGroupsLast(rows);
   rows.forEach(function(e,i){
     var isHl=S.netGroup!="__ALL__"&&e.g==S.netGroup;
     var tr=document.createElement("tr");
@@ -11605,7 +11612,7 @@ function renderNetTimeMachine(){
     ALL_METRICS_OV.forEach(function(m,mi){
       var cid="tm_m_"+mi;
       var isGpa=isGpaMk(m.mk);
-      var qw=isGpa?getQW().filter(gpaQOk):getQW();
+      var qw=_trimToDataRange(isGpa?QQ.filter(gpaQOk):QQ,function(q){return DB.ace_averages[m.mk]&&DB.ace_averages[m.mk][q]!=null?DB.ace_averages[m.mk][q]:null;});
       var spD=qw.map(function(q){
         var v=DB.ace_averages[m.mk]&&DB.ace_averages[m.mk][q]!=null?DB.ace_averages[m.mk][q]:null;
         return{co:v,avg:null};
