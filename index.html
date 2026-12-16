@@ -5508,7 +5508,7 @@ function renderOwnerEco(){
     var mRev=rec.maint_rev||0,cRev=rec.const_rev||0,sRev=rec.snow_rev||0,oRev=rec.other_rev||0;
     var mixTotal=mRev+cRev+sRev+oRev;
     if(mixTotal>0){
-      sec('Revenue Mix','sg','From latest submission');
+      sec('Revenue Mix','sg','From latest submission'+(rec&&rec.quarter?' · '+rec.quarter:''));
       var mixCard=document.createElement('div');mixCard.className='card mb4';mixCard.style.padding='14px 16px';
       // Stacked bar
       var mxH='<div style="height:18px;background:var(--surf3);border-radius:6px;overflow:hidden;display:flex;margin-bottom:14px">';
@@ -9927,19 +9927,40 @@ var FIN_FIELD_COLS={
   const_wage: function(h){return /hourly wage rate/.test(h)&&/construct/.test(h);},
   const_bill: function(h){return /billable rate/.test(h)&&/construct/.test(h);}
 };
-// Forms answers are text: "586110", "$1,200,000", "1.2M". The "Other" answer is free text
-// ("rental, 13478; gain on asset sale, 6100" -> 19578; "Total - $3,164.40 (...)" -> 3164.40).
-function _finNum(v,free){
+// Forms answers arrive as text: "2,337,663", "$10,200,234", "740,105- Enhancement",
+// "rental, 13478; gain on asset sale, 6100", "5,237,839+4,253,282= 9,491,121".
+// Rules: after "=" -> that figure; "A or B" / "Total ..." -> the first figure; a total
+// followed by its own breakdown -> the total; otherwise add the figures up, ignoring
+// stray tiny numbers ("2 Retail Nursery Locations", "1.701M"). A dash only makes a number
+// negative when it's attached to it ("-$107,553"), not "Christmas Decor - 329,709".
+function _revNum(v){
+  if(v==null)return null;if(typeof v==='number')return v;
+  var t=(v+'').replace(/ /g,' ').trim();if(!t)return null;
+  if(/=\s*\$?\s*-?\d/.test(t))t=t.slice(t.lastIndexOf('=')+1);
+  t=t.replace(/(\d)\.(\d{3}),(\d{3})\b/g,'$1,$2,$3');
+  var nums=[],re=/(^|[\s(:;,])?(-(?=\$?\d))?\$?\s?(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?)/g,m;
+  while((m=re.exec(t))){var n=parseFloat(m[3].replace(/,/g,''));if(isNaN(n))continue;if(m[2]&&(m[1]!==undefined||m.index===0))n=-n;nums.push(n);}
+  if(!nums.length)return null;
+  if(nums.length===1||/\bor\b/i.test(t)||/\btotal\b/i.test(t))return nums[0];
+  var first=nums[0],rest=nums.slice(1),rs=rest.reduce(function(a,b){return a+b;},0);
+  if(first&&Math.abs(rs-first)<=Math.abs(first)*0.015)return first;
+  var big=Math.max.apply(null,nums.map(Math.abs));
+  var kept=nums.filter(function(n){return Math.abs(n)>=big*0.001;});
+  return kept.reduce(function(a,b){return a+b;},0);
+}
+// Forms answers are text. Plain figures ("586110", "$1,200,000", "1.2M") read directly; anything
+// else goes through _revNum for EVERY revenue field, not only "Other" — e.g. Blue Ribbon's
+// construction answer "5,237,839+4,253,282= 9,491,121 (Installation and Enhancement Revenue)".
+// Wage/billable answers like "26.00(Install) / 27.75(enhancements)" use the first rate.
+function _finNum(v,free,field){
   if(v==null||v==="")return null;
   if(typeof v==="number")return isFinite(v)?v:null;
-  var s=String(v).replace(/ /g," ").trim();if(!s)return null;
+  var s=String(v).replace(/\u00a0/g," ").trim();if(!s)return null;
   var plain=s.replace(/[$,\s]/g,"");
   if(/^-?\d+(\.\d+)?$/.test(plain))return parseFloat(plain);
   var mk=/^\$?(-?\d+(?:\.\d+)?)([km])$/i.exec(plain);if(mk)return parseFloat(mk[1])*(/k/i.test(mk[2])?1e3:1e6);
-  if(!free)return null;
-  var tm=/total[^0-9$]*\$?\s*(\d[\d,]*(?:\.\d+)?)/i.exec(s);if(tm)return parseFloat(tm[1].replace(/,/g,""));
-  var ns=(s.match(/\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?/g)||[]).map(function(n){return parseFloat(n.replace(/,/g,""));}).filter(function(x){return isFinite(x);});
-  return ns.length?ns.reduce(function(a,b){return a+b;},0):null;
+  if(field&&/_wage|_bill/.test(field)){var m=s.replace(/[$,]/g,"").match(/\d+(?:\.\d+)?/);return m?parseFloat(m[0]):null;}
+  return _revNum(s);
 }
 var _finRecsCache=null;
 function _liveFinRecs(){return _finRecs();}   // (renderNetOwnerEco has a local variable called _finRecs)
@@ -9952,7 +9973,7 @@ function _finRecs(){
     var keys=Object.keys(r.data||{}),rec={company:_wbCleanName(r.company),group:_wbCleanName(r.group||""),quarter:r.quarter,date:r.date||"",_i:i},any=false;
     Object.keys(FIN_FIELD_COLS).forEach(function(f){
       var k=null;for(var j=0;j<keys.length;j++){if(FIN_FIELD_COLS[f](keys[j].toLowerCase())){k=keys[j];break;}}
-      var v=k?_finNum(r.data[k],f==="other_rev"):null;
+      var v=k?_finNum(r.data[k],f==="other_rev",f):null;
       rec[f]=v;if(v!=null&&/_rev$|total_sales/.test(f))any=true;
     });
     if(any)recs.push(rec);
