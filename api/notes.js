@@ -1,0 +1,262 @@
+// ACE facilitator notes.
+//
+// GET  /api/notes -> every note the signed-in person may read:  { me, notes:[...] }
+// POST /api/notes -> { op:"add",    group, company, text }
+//                    { op:"edit",   id, text }
+//                    { op:"delete", id }
+//
+// Who may do what (checked HERE, not only in the page):
+//   - admins (the same passwords as api/data.js): read everything, add on any group, edit
+//     their own notes, delete any note.
+//   - facilitators (FACILITATORS below, one password each): read everything, add notes only
+//     on the groups listed for them, edit/delete only their own notes.
+//   - the shared view-only password: read only.
+//   - companies never reach this endpoint (they have no password it accepts).
+//
+// Sign-in is the person's password, sent in header x-ace-user and checked against hashes,
+// the same way api/data.js checks admins. Authors are named from the hash list, never
+// from anything the browser sends.
+//
+// Storage: Vercel Blob, ONE FILE PER AUTHOR (so two people saving at the same moment can
+// never overwrite each other). Admin deletions of someone else's note are written as a
+// "deleted" list in the admin's own file. The file names are derived with a secret (set the
+// NOTES_SECRET environment variable in Vercel; without it the store id is used) so the notes
+// can't be found by guessing the web address of the Blob store.
+
+const crypto = require("crypto");
+
+const ADMIN_HASHES = [
+  "c5bbed28d6406d0efba843a1765910f781da12c52a53d021af0701dc44c7fa89",
+  "ce0b8f1c30cba7cc7550b611759f263d5554fb648a9660822d75e60ea55d737a",
+  "9ad8a9ed06a37d5315a5a589f9348c0afdad2836ac7515fb92918e03be3ff8d5",
+];
+const VIEWER_HASHES = ["0d10d6dff671fb0cdb94cdf1b6deec74fe3b214da1712853b131470dd9235875"];
+// Added by "Add Facilitator.command" (add_facilitator.py): [{name, h, groups:[...]}]
+const FACILITATORS = [/*FAC*/];
+// Facilitators who were removed: they can't sign in, but their notes stay visible. ["Name", ...]
+const RETIRED = [/*RET*/];
+
+const MAX_TEXT = 4000;
+const MAX_NOTES_PER_AUTHOR = 3000;
+const MAX_BODY = 60000;
+
+function sha(pw) {
+  return crypto.createHash("sha256").update("ace-admin|" + String(pw || "").trim(), "utf8").digest("hex");
+}
+function slug(s) { return String(s || "").toLowerCase().replace(/[^a-z0-9]+/g, ""); }
+
+// -> {id, name, role:"admin"|"fac"|"viewer", groups} or null
+function identify(pw) {
+  pw = String(pw || "").trim();
+  if (!pw) return null;
+  const h = sha(pw);
+  const ai = ADMIN_HASHES.indexOf(h);
+  if (ai !== -1) return { id: "admin" + ai, name: "ACE admin", role: "admin", groups: null };
+  const f = FACILITATORS.find((x) => x.h === h);
+  if (f) return { id: "fac-" + slug(f.name), name: f.name, role: "fac", groups: f.groups || [] };
+  if (VIEWER_HASHES.indexOf(h) !== -1) return { id: "viewer", name: "Viewer", role: "viewer", groups: [] };
+  return null;
+}
+function authorIds() {
+  return ADMIN_HASHES.map((_, i) => "admin" + i).concat(FACILITATORS.map((f) => "fac-" + slug(f.name))).concat(RETIRED.map((n) => "fac-" + slug(n)).filter((id, i, a) => a.indexOf(id) === i && !FACILITATORS.some((f) => "fac-" + slug(f.name) === id)));
+}
+function canComment(who, group) {
+  if (who.role === "admin") return true;
+  if (who.role !== "fac") return false;
+  const g = slug(group);
+  return who.groups.some((x) => slug(x) === g);
+}
+function cleanText(t) { return String(t == null ? "" : t).replace(/\r\n?/g, "\n").trim().slice(0, MAX_TEXT); }
+
+// ── the notes logic, independent of where files are kept ─────────────────────────────────
+// store = { read(authorId) -> {notes:[], deleted:[]} , write(authorId, obj) }
+async function listNotes(store, who) {
+  const all = [];
+  const gone = new Set();
+  for (const id of authorIds()) {
+    const f = (await store.read(id)) || {};
+    (f.deleted || []).forEach((d) => gone.add(d));
+    (f.notes || []).forEach((n) => all.push(n));
+  }
+  const notes = all.filter((n) => !gone.has(n.id));
+  notes.sort((a, b) => String(b.at).localeCompare(String(a.at)));
+  return notes.map((n) => Object.assign({}, n, {
+    mine: n.by === who.id,
+    canEdit: n.by === who.id && who.role !== "viewer",
+    canDelete: who.role === "admin" || (n.by === who.id && who.role !== "viewer"),
+  }));
+}
+
+async function applyOp(store, who, body, now) {
+  if (who.role === "viewer") return { code: 403, error: "this sign-in can read notes but not change them" };
+  const op = body && body.op;
+  const mine = (await store.read(who.id)) || {};
+  mine.notes = mine.notes || [];
+  mine.deleted = mine.deleted || [];
+
+  if (op === "add") {
+    const group = String(body.group || "").trim(), company = String(body.company || "").trim(), text = cleanText(body.text);
+    if (!group || !company) return { code: 400, error: "group and company are required" };
+    if (!text) return { code: 400, error: "the note is empty" };
+    if (!canComment(who, group)) return { code: 403, error: "you can only add notes on your own groups" };
+    if (mine.notes.length >= MAX_NOTES_PER_AUTHOR) return { code: 400, error: "too many notes" };
+    const note = {
+      id: now.toString(36) + "-" + crypto.randomBytes(5).toString("hex"),
+      group, company: company.slice(0, 200), text, by: who.id, author: who.name,
+      at: new Date(now).toISOString(),
+    };
+    mine.notes.push(note);
+    await store.write(who.id, mine);
+    return { code: 200, note: Object.assign({}, note, { mine: true, canEdit: true, canDelete: true }) };
+  }
+
+  const id = String(body.id || "");
+  if (!id) return { code: 400, error: "note id is required" };
+
+  if (op === "edit") {
+    const text = cleanText(body.text);
+    if (!text) return { code: 400, error: "the note is empty" };
+    const n = mine.notes.find((x) => x.id === id);
+    if (!n) return { code: 403, error: "you can only edit your own notes" };
+    if (!canComment(who, n.group)) return { code: 403, error: "you can only add notes on your own groups" };
+    n.text = text;
+    n.edited = new Date(now).toISOString();
+    await store.write(who.id, mine);
+    return { code: 200, note: Object.assign({}, n, { mine: true, canEdit: true, canDelete: true }) };
+  }
+
+  if (op === "delete") {
+    const idx = mine.notes.findIndex((x) => x.id === id);
+    if (idx !== -1) {                       // my own note: remove it
+      mine.notes.splice(idx, 1);
+      await store.write(who.id, mine);
+      return { code: 200, ok: true };
+    }
+    if (who.role !== "admin") return { code: 403, error: "you can only delete your own notes" };
+    // An admin removing someone else's note: only if it exists.
+    const exists = (await listNotes(store, who)).some((n) => n.id === id);
+    if (!exists) return { code: 404, error: "note not found" };
+    if (mine.deleted.indexOf(id) === -1) mine.deleted.push(id);
+    await store.write(who.id, mine);
+    return { code: 200, ok: true };
+  }
+  return { code: 400, error: "unknown operation" };
+}
+
+// ── Vercel Blob storage ──────────────────────────────────────────────────────────────────
+let blobHost = "";
+function blobAuth(req) {
+  let rw = process.env.BLOB_READ_WRITE_TOKEN || "";
+  if (!rw) {
+    for (const [k, v] of Object.entries(process.env)) {
+      if (typeof v === "string" && (v.startsWith("vercel_blob_rw_") || (/READ_WRITE_TOKEN$/.test(k) && v))) { rw = v; break; }
+    }
+  }
+  const storeId = String(process.env.BLOB_STORE_ID || "").trim().replace(/^store_/, "");
+  const oidc = String((req && req.headers && req.headers["x-vercel-oidc-token"]) || process.env.VERCEL_OIDC_TOKEN || "").trim();
+  if (storeId && oidc) return { base: "https://vercel.com/api/blob", version: "13", headers: { authorization: "Bearer " + oidc, "x-vercel-blob-store-id": storeId }, storeId };
+  if (rw) return { base: "https://blob.vercel-storage.com", version: "9", headers: { authorization: "Bearer " + rw }, storeId };
+  return null;
+}
+async function blobApi(auth, path, init) {
+  const r = await fetch(auth.base + path, {
+    ...init,
+    headers: { ...auth.headers, "x-api-version": auth.version, "x-api-blob-request-id": Date.now() + ":" + Math.random().toString(16).slice(2), ...(init && init.headers) },
+    signal: AbortSignal.timeout(25000),
+  });
+  const text = await r.text();
+  let data = {};
+  try { data = text ? JSON.parse(text) : {}; } catch (e) { data = { raw: text.slice(0, 300) }; }
+  if (!r.ok) {
+    const msg = (data && data.error && (data.error.message || data.error.code)) || data.raw || ("status " + r.status);
+    throw new Error("storage said: " + msg + " (" + r.status + ")");
+  }
+  return data;
+}
+function guessHost(auth) {
+  if (blobHost) return blobHost;
+  let id = auth.storeId || "";
+  if (!id) { const m = /^vercel_blob_rw_([a-z0-9]+)_/i.exec(String(auth.headers.authorization || "").replace(/^Bearer /, "")); if (m) id = m[1]; }
+  return id ? id.toLowerCase() + ".public.blob.vercel-storage.com" : "";
+}
+function secretFor(auth) {
+  return process.env.NOTES_SECRET || auth.storeId || String(auth.headers.authorization || "");
+}
+function pathFor(auth, authorId) {
+  return "ace-notes/" + crypto.createHmac("sha256", secretFor(auth)).update("notes|" + authorId).digest("hex").slice(0, 40) + ".json";
+}
+function blobStore(auth) {
+  return {
+    async read(authorId) {
+      const host = guessHost(auth);
+      if (!host) throw new Error("can't work out the storage address");
+      const r = await fetch("https://" + host + "/" + pathFor(auth, authorId) + "?t=" + Date.now(), { signal: AbortSignal.timeout(15000), cache: "no-store" });
+      if (r.status === 404) return null;
+      const t = await r.text();
+      if (!r.ok) throw new Error("storage said: " + t.slice(0, 200) + " (" + r.status + ")");
+      try { return JSON.parse(t); } catch (e) { return null; }
+    },
+    async write(authorId, obj) {
+      const put = await blobApi(auth, "/?" + new URLSearchParams({ pathname: pathFor(auth, authorId) }).toString(), {
+        method: "PUT",
+        body: JSON.stringify(obj),
+        headers: { "x-vercel-blob-access": "public", "x-content-type": "application/json", "x-add-random-suffix": "0", "x-allow-overwrite": "1", "x-cache-control-max-age": "60" },
+      });
+      try { blobHost = new URL(put.url).host; } catch (e) {}
+    },
+  };
+}
+
+// ── HTTP ─────────────────────────────────────────────────────────────────────────────────
+function cors(res) {
+  res.setHeader("Access-Control-Allow-Origin", "*");
+  res.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
+  res.setHeader("Access-Control-Allow-Headers", "content-type, x-ace-user");
+  res.setHeader("Cache-Control", "no-store");
+}
+function send(res, code, obj) {
+  res.statusCode = code;
+  res.setHeader("Content-Type", "application/json; charset=utf-8");
+  res.end(JSON.stringify(obj));
+}
+async function readJson(req) {
+  if (req.body && typeof req.body === "object" && !Buffer.isBuffer(req.body)) return req.body;
+  let raw;
+  if (Buffer.isBuffer(req.body)) raw = req.body;
+  else if (typeof req.body === "string") raw = Buffer.from(req.body);
+  else {
+    const chunks = []; let size = 0;
+    for await (const c of req) { size += c.length; if (size > MAX_BODY) throw Object.assign(new Error("too large"), { code: 413 }); chunks.push(Buffer.from(c)); }
+    raw = Buffer.concat(chunks);
+  }
+  if (raw.length > MAX_BODY) throw Object.assign(new Error("too large"), { code: 413 });
+  return JSON.parse(raw.toString("utf8") || "{}");
+}
+function meOf(who) { return { id: who.id, name: who.name, role: who.role, groups: who.groups }; }
+
+async function handle(req, res, store) {
+  cors(res);
+  if (req.method === "OPTIONS") { res.statusCode = 204; return res.end(); }
+  const who = identify(req.headers["x-ace-user"]);
+  if (!who) return send(res, 401, { error: "sign in as an ACE admin or facilitator" });
+  if (req.method === "GET") return send(res, 200, { me: meOf(who), notes: await listNotes(store, who) });
+  if (req.method === "POST") {
+    let body;
+    try { body = await readJson(req); } catch (e) { return send(res, e.code || 400, { error: e.message }); }
+    const out = await applyOp(store, who, body, Date.now());
+    return send(res, out.code, out.error ? { error: out.error } : out);
+  }
+  return send(res, 405, { error: "method not allowed" });
+}
+
+module.exports = async function (req, res) {
+  try {
+    const auth = blobAuth(req);
+    if (!auth) { cors(res); return send(res, 500, { error: "storage not connected to this deployment (see api/data.js setup)" }); }
+    await handle(req, res, blobStore(auth));
+  } catch (e) {
+    try { cors(res); } catch (x) {}
+    if (!res.headersSent) send(res, 500, { error: String((e && e.message) || e) });
+  }
+};
+module.exports._test = { ADMIN_HASHES, RETIRED, identify, listNotes, applyOp, handle, canComment, FACILITATORS, authorIds };

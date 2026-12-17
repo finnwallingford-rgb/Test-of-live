@@ -919,6 +919,7 @@ body.mobile-lock #tabs{display:none;}
 #expToast{position:fixed;bottom:24px;right:24px;background:var(--g7);color:#fff;padding:12px 18px;border-radius:10px;font-size:12px;font-weight:600;z-index:9999;opacity:0;transform:translateY(8px);transition:all .25s;pointer-events:none;}#expToast.show{opacity:1;transform:translateY(0);}
 .net-hero-card{background:var(--surf2);border:1px solid var(--bd);border-radius:12px;padding:18px 16px;text-align:center;}.net-hero-v{font-size:26px;font-weight:800;font-family:Arial,sans-serif;}.net-hero-l{font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.07em;color:var(--tx3);margin-top:5px;}.net-hero-s{font-size:10px;color:var(--tx3);margin-top:3px;}.net-top-card{background:var(--surf);border:1px solid var(--bd);border-radius:12px;overflow:hidden;}.net-top-head{padding:13px 16px;border-bottom:1px solid var(--bd);background:var(--surf2);}.net-top-title{font-size:11px;font-weight:700;text-transform:uppercase;color:var(--tx3);}.net-row{display:flex;align-items:center;gap:8px;padding:8px 14px;border-bottom:1px solid var(--bd2);cursor:pointer;transition:background .1s;}.net-row:last-child{border-bottom:none;}.net-row:hover{background:var(--surf2);}.net-rank{width:22px;font-size:11px;font-weight:700;color:var(--tx3);flex-shrink:0;text-align:right;}.net-co{flex:1;font-size:12px;font-weight:600;color:var(--tx2);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}.net-grp{font-size:9px;font-weight:400;color:var(--tx4);margin-left:4px;}.net-val{font-family:Arial,sans-serif;font-size:12px;font-weight:700;flex-shrink:0;}.net-bar-wrap{width:60px;height:6px;background:var(--surf3);border-radius:3px;overflow:hidden;flex-shrink:0;}.net-bar{height:100%;border-radius:3px;}.grp-row{display:flex;align-items:center;gap:8px;padding:7px 0;border-bottom:1px solid var(--bd2);cursor:pointer;transition:background .1s;}.grp-row:last-child{border-bottom:none;}.grp-row:hover{background:var(--surf2);border-radius:6px;padding-left:4px;}.grp-lbl{width:110px;font-size:11px;font-weight:600;color:var(--tx2);flex-shrink:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}.grp-track{flex:1;height:8px;background:var(--surf3);border-radius:4px;overflow:hidden;}.grp-fill{height:100%;border-radius:4px;}.grp-val{width:56px;text-align:right;font-family:Arial,sans-serif;font-size:11px;font-weight:700;flex-shrink:0;}
 
+.net-mode #facNotesCard{display:none!important;}
 .net-mode #coh{display:none!important;}
 .net-mode #pills{display:none!important;}
 [data-t="timemachine"]{display:none!important;}
@@ -1641,7 +1642,7 @@ button.tab[data-userhide]{display:none!important;}
     <div style="display:flex;align-items:flex-start;justify-content:space-between;flex-wrap:wrap;gap:16px;margin-bottom:24px">
       <div>
         <div class="stitle sn" style="margin-bottom:4px">Submission Links</div>
-        <div style="font-size:11px;color:var(--tx3)">Add questionnaire or submission links. Links are global - they appear for every company in every group.</div>
+        <div style="font-size:11px;color:var(--tx3)">Add questionnaire or submission links. A new link goes to the top and to all companies unless you choose otherwise. Use the &#x25B2; &#x25BC; buttons to set the order clients see.</div>
       </div>
     </div>
     <div class="card mb4" id="slAddCard" style="padding:18px 20px">
@@ -2218,6 +2219,14 @@ var _ACE_ADMIN_HASHES=["c5bbed28d6406d0efba843a1765910f781da12c52a53d021af0701dc
 // but can't change anything (the website doesn't accept their saves either).
 var _ACE_VIEWER_HASHES=["0d10d6dff671fb0cdb94cdf1b6deec74fe3b214da1712853b131470dd9235875"];
 function _adminHash(pw){return _sha256Hex("ace-admin|"+String(pw||"").replace(/^\s+|\s+$/g,""));}
+// Facilitator sign-ins: each person has their own password and the groups they run.
+// They can VIEW everything (like the shared view-only sign-in) but can only write notes on
+// their own groups. Kept as hashes, same as the admins. Add people with
+// "Add Facilitator.command" (add_facilitator.py), which also updates api/notes.js.
+var _ACE_FACILITATORS=[/*FAC*/];
+function _facByHash(h){return _ACE_FACILITATORS.filter(function(f){return f.h===h;})[0]||null;}
+function _isViewerHash(h){return _ACE_VIEWER_HASHES.indexOf(h)!==-1||!!_facByHash(h);}
+var _ACE_NOTES_PW_KEY="acegate_notes";   // facilitator/admin password, sent to /api/notes only
 var _ACE_ADMIN_PW_KEY="acegate_admin";   // this tab's admin sign-in, for saving updates to the website
 window.ACE_ADMIN=false;   // true only after an admin password signs in — renaming/roster editing need it
 function _fsLooseMatchAny(rosterName,sheetName){
@@ -2234,6 +2243,7 @@ function _authWho(pw,preferCo,grp){
   pw=String(pw||"").replace(/^\s+|\s+$/g,"");if(!pw)return null;
   var ah=_adminHash(pw);if(_ACE_ADMIN_HASHES.indexOf(ah)!==-1)return {who:"ACE",h:ah,admin:true};
   if(_ACE_VIEWER_HASHES.indexOf(ah)!==-1)return {who:"ACE",h:ah,viewer:true};
+  var _fc=_facByHash(ah);if(_fc)return {who:"ACE",h:ah,viewer:true,fac:_fc.name};
   var h=_authHash(pw);
   if((ACE_AUTH.master||[]).indexOf(h)!==-1)return {who:"ACE",h:h};
   var hits=(ACE_AUTH.companies||[]).filter(function(x){return x.h===h;});
@@ -2256,7 +2266,7 @@ function _authWho(pw,preferCo,grp){
 function _authRemembered(){
   try{
     var s=JSON.parse(sessionStorage.getItem(_AUTH_SESSION_KEY)||"null");if(!s||!s.h)return null;
-    if(s.who==="ACE")return ((ACE_AUTH.master||[]).indexOf(s.h)!==-1||_ACE_ADMIN_HASHES.indexOf(s.h)!==-1||_ACE_VIEWER_HASHES.indexOf(s.h)!==-1)?s:null;
+    if(s.who==="ACE")return ((ACE_AUTH.master||[]).indexOf(s.h)!==-1||_ACE_ADMIN_HASHES.indexOf(s.h)!==-1||_isViewerHash(s.h))?s:null;
     if((ACE_AUTH.companies||[]).some(function(x){return x.c===s.who&&x.h===s.h;}))return s;
     var w=_authWho(s.who);return w&&w.who===s.who&&w.h===s.h?s:null;   // signed in with the company name
   }catch(e){return null;}
@@ -5508,7 +5518,7 @@ function renderOwnerEco(){
     var mRev=rec.maint_rev||0,cRev=rec.const_rev||0,sRev=rec.snow_rev||0,oRev=rec.other_rev||0;
     var mixTotal=mRev+cRev+sRev+oRev;
     if(mixTotal>0){
-      sec('Revenue Mix','sg','From latest submission'+(rec&&rec.quarter?' · '+rec.quarter:''));
+      sec('Revenue Mix','sg','From latest submission');
       var mixCard=document.createElement('div');mixCard.className='card mb4';mixCard.style.padding='14px 16px';
       // Stacked bar
       var mxH='<div style="height:18px;background:var(--surf3);border-radius:6px;overflow:hidden;display:flex;margin-bottom:14px">';
@@ -5738,7 +5748,7 @@ function render(){applyMetricExclusions();_cleanOverlays();var _niBtn=document.g
 }
 function renderTab(){
   applyMetricExclusions();
-  if(S.tab==="overview")renderOverview();
+  if(S.tab==="overview"){renderOverview();try{_renderFacNotes();}catch(e){console.error("notes",e);}}
   else if(S.tab==="perfinsights")renderPerfInsights();
   else if(S.tab==="operations")renderOperations();
   else if(S.tab==="benchmarks")renderBenchmarks();
@@ -9927,40 +9937,19 @@ var FIN_FIELD_COLS={
   const_wage: function(h){return /hourly wage rate/.test(h)&&/construct/.test(h);},
   const_bill: function(h){return /billable rate/.test(h)&&/construct/.test(h);}
 };
-// Forms answers arrive as text: "2,337,663", "$10,200,234", "740,105- Enhancement",
-// "rental, 13478; gain on asset sale, 6100", "5,237,839+4,253,282= 9,491,121".
-// Rules: after "=" -> that figure; "A or B" / "Total ..." -> the first figure; a total
-// followed by its own breakdown -> the total; otherwise add the figures up, ignoring
-// stray tiny numbers ("2 Retail Nursery Locations", "1.701M"). A dash only makes a number
-// negative when it's attached to it ("-$107,553"), not "Christmas Decor - 329,709".
-function _revNum(v){
-  if(v==null)return null;if(typeof v==='number')return v;
-  var t=(v+'').replace(/ /g,' ').trim();if(!t)return null;
-  if(/=\s*\$?\s*-?\d/.test(t))t=t.slice(t.lastIndexOf('=')+1);
-  t=t.replace(/(\d)\.(\d{3}),(\d{3})\b/g,'$1,$2,$3');
-  var nums=[],re=/(^|[\s(:;,])?(-(?=\$?\d))?\$?\s?(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?)/g,m;
-  while((m=re.exec(t))){var n=parseFloat(m[3].replace(/,/g,''));if(isNaN(n))continue;if(m[2]&&(m[1]!==undefined||m.index===0))n=-n;nums.push(n);}
-  if(!nums.length)return null;
-  if(nums.length===1||/\bor\b/i.test(t)||/\btotal\b/i.test(t))return nums[0];
-  var first=nums[0],rest=nums.slice(1),rs=rest.reduce(function(a,b){return a+b;},0);
-  if(first&&Math.abs(rs-first)<=Math.abs(first)*0.015)return first;
-  var big=Math.max.apply(null,nums.map(Math.abs));
-  var kept=nums.filter(function(n){return Math.abs(n)>=big*0.001;});
-  return kept.reduce(function(a,b){return a+b;},0);
-}
-// Forms answers are text. Plain figures ("586110", "$1,200,000", "1.2M") read directly; anything
-// else goes through _revNum for EVERY revenue field, not only "Other" — e.g. Blue Ribbon's
-// construction answer "5,237,839+4,253,282= 9,491,121 (Installation and Enhancement Revenue)".
-// Wage/billable answers like "26.00(Install) / 27.75(enhancements)" use the first rate.
-function _finNum(v,free,field){
+// Forms answers are text: "586110", "$1,200,000", "1.2M". The "Other" answer is free text
+// ("rental, 13478; gain on asset sale, 6100" -> 19578; "Total - $3,164.40 (...)" -> 3164.40).
+function _finNum(v,free){
   if(v==null||v==="")return null;
   if(typeof v==="number")return isFinite(v)?v:null;
-  var s=String(v).replace(/\u00a0/g," ").trim();if(!s)return null;
+  var s=String(v).replace(/ /g," ").trim();if(!s)return null;
   var plain=s.replace(/[$,\s]/g,"");
   if(/^-?\d+(\.\d+)?$/.test(plain))return parseFloat(plain);
   var mk=/^\$?(-?\d+(?:\.\d+)?)([km])$/i.exec(plain);if(mk)return parseFloat(mk[1])*(/k/i.test(mk[2])?1e3:1e6);
-  if(field&&/_wage|_bill/.test(field)){var m=s.replace(/[$,]/g,"").match(/\d+(?:\.\d+)?/);return m?parseFloat(m[0]):null;}
-  return _revNum(s);
+  if(!free)return null;
+  var tm=/total[^0-9$]*\$?\s*(\d[\d,]*(?:\.\d+)?)/i.exec(s);if(tm)return parseFloat(tm[1].replace(/,/g,""));
+  var ns=(s.match(/\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?/g)||[]).map(function(n){return parseFloat(n.replace(/,/g,""));}).filter(function(x){return isFinite(x);});
+  return ns.length?ns.reduce(function(a,b){return a+b;},0):null;
 }
 var _finRecsCache=null;
 function _liveFinRecs(){return _finRecs();}   // (renderNetOwnerEco has a local variable called _finRecs)
@@ -9973,7 +9962,7 @@ function _finRecs(){
     var keys=Object.keys(r.data||{}),rec={company:_wbCleanName(r.company),group:_wbCleanName(r.group||""),quarter:r.quarter,date:r.date||"",_i:i},any=false;
     Object.keys(FIN_FIELD_COLS).forEach(function(f){
       var k=null;for(var j=0;j<keys.length;j++){if(FIN_FIELD_COLS[f](keys[j].toLowerCase())){k=keys[j];break;}}
-      var v=k?_finNum(r.data[k],f==="other_rev",f):null;
+      var v=k?_finNum(r.data[k],f==="other_rev"):null;
       rec[f]=v;if(v!=null&&/_rev$|total_sales/.test(f))any=true;
     });
     if(any)recs.push(rec);
@@ -16370,8 +16359,8 @@ function renderReminderEmails(){
   var _slPool=(SUBMISSION_LINKS||[]).filter(function(l){return _slTargets(l).all;});
   if(!_slPool.length)_slPool=SUBMISSION_LINKS||[];
   _slPool.forEach(function(l){
-    if(l.label&&l.label.toLowerCase().indexOf('financial')!==-1)finLink=l;
-    else if(l.label&&(l.label.toLowerCase().indexOf('progress')!==-1||l.label.toLowerCase().indexOf('gpa')!==-1))gpaLink=l;
+    if(l.label&&l.label.toLowerCase().indexOf('financial')!==-1){if(!finLink)finLink=l;}   // list is newest-first, so the first match is the newest
+    else if(l.label&&(l.label.toLowerCase().indexOf('progress')!==-1||l.label.toLowerCase().indexOf('gpa')!==-1)){if(!gpaLink)gpaLink=l;}
   });
   var finUrl=finLink?finLink.url:'';
   var finLabel=finLink?finLink.label:'ACE Financial Metrics Request - '+CQ;
@@ -17288,7 +17277,7 @@ function _slBestFor(co,kind){
     if(kind==="financial"?!isFin:!(isGpa&&!isFin))return;
     if(!_slVisibleFor(l,co,null))return;
     var t=_slTargets(l),r=t.all?0:(t.groups.length&&!t.companies.length?1:2);
-    if(r>=rank){rank=r;best=l;}
+    if(r>rank){rank=r;best=l;}   // newest-first list: on a tie the earlier (newer) link stays
   });
   return best;
 }
@@ -17364,7 +17353,7 @@ function renderSubLinks(){
   var _canEdit=window.ACE_ADMIN===true;   // companies and facilitators only see their links
   var _ac=document.getElementById('slAddCard');if(_ac)_ac.style.display=_canEdit?'':'none';
   var _coOk=S.company&&S.company!=='__ALL__'&&!isNet;
-  _slPickerRefresh('sl',_coOk?'company':'all',_coOk?S.company:'');
+  _slPickerRefresh('sl','all','');   // a new link goes to all clients unless you pick otherwise
   var visible=SUBMISSION_LINKS.map(function(lnk,i){return{lnk:lnk,idx:i};}).filter(function(x){
     if(isNet)return true;
     return _slVisibleFor(x.lnk,S.company,S.group);
@@ -17373,6 +17362,8 @@ function renderSubLinks(){
   if(empty)empty.style.display='none';
   visible.forEach(function(x){
     var lnk=x.lnk,idx=x.idx;
+    var _vi=visible.indexOf(x);
+    var _mvBtn=function(dir,txt,ttl,off){return '<button onclick="moveSubLink('+idx+','+dir+')" '+(off?'disabled ':'')+'style="padding:7px 9px;background:transparent;border:1px solid var(--bd);border-radius:7px;cursor:'+(off?'default':'pointer')+';color:var(--tx3);font-size:11px;font-family:inherit;opacity:'+(off?'.35':'1')+'" title="'+ttl+'">'+txt+'</button>';};
     var card=document.createElement('div');
     card.className='card';
     card.style.cssText='padding:14px 16px;display:flex;flex-direction:column;gap:10px';
@@ -17395,6 +17386,7 @@ function renderSubLinks(){
       '<div style="display:flex;gap:8px">'+
         '<a href="'+lnk.url+'" target="_blank" rel="noopener" style="flex:1;text-align:center;padding:7px;background:var(--n5);color:#fff;border-radius:7px;font-size:11px;font-weight:600;text-decoration:none">Open Link</a>'+
         '<button onclick="copySubLink(\''+lnk.url.replace(/'/g,"\\'")+'\')" style="padding:7px 12px;background:var(--surf2);border:1px solid var(--bd);border-radius:7px;cursor:pointer;color:var(--tx2);font-size:11px;font-family:inherit">Copy</button>'+
+        (_canEdit?_mvBtn(-1,'&#x25B2;','Move up (shown earlier to clients)',_vi===0)+_mvBtn(1,'&#x25BC;','Move down (shown later to clients)',_vi===visible.length-1):'')+
         (_canEdit?'<button onclick="removeSubLink('+idx+')" style="padding:7px 10px;background:transparent;border:1px solid var(--bd);border-radius:7px;cursor:pointer;color:var(--tx3);font-size:11px;font-family:inherit" title="Remove">&#x2715;</button>':'')+
       '</div>';
     grid.appendChild(card);
@@ -17408,7 +17400,7 @@ function addSubLink(){
   if(!/^https?:\/\//i.test(url))url='https://'+url;
   var st=document.getElementById('slStatus');
   var link=_slBuild(label,url,'sl',st);if(!link)return;       // who it goes to comes from "Send this link to"
-  SUBMISSION_LINKS.push(link);
+  SUBMISSION_LINKS.unshift(link);   // newest first; older links move down
   _saveSubLinks();
   document.getElementById('slLabel').value='';
   document.getElementById('slUrl').value='';
@@ -17424,7 +17416,7 @@ function addSubLinkFromOverview(){
   if(!/^https?:\/\//i.test(url))url='https://'+url;
   var st=document.getElementById('ovSlStatus');
   var link=_slBuild(label,url,'ovSl',st);if(!link)return;
-  SUBMISSION_LINKS.push(link);
+  SUBMISSION_LINKS.unshift(link);   // newest first; older links move down
   _saveSubLinks();
   document.getElementById('ovSlLabel').value='';
   document.getElementById('ovSlUrl').value='';
@@ -17466,6 +17458,25 @@ function renderOverviewSubLinks(){
       '</div>'+
       '<a href="'+lnk.url+'" target="_blank" rel="noopener" style="flex-shrink:0;padding:6px 12px;background:var(--n5);color:#fff;border-radius:6px;font-size:11px;font-weight:600;text-decoration:none;white-space:nowrap">Open</a>';
     grid.appendChild(card);
+  });
+}
+
+// Move a link up (-1) or down (+1) past the next link this screen shows. The order is what clients see.
+function moveSubLink(idx,dir){
+  if(window.ACE_ADMIN!==true)return;
+  var isNet=S.group==='__NETWORK__';
+  var j=idx+dir;
+  while(j>=0&&j<SUBMISSION_LINKS.length&&!(isNet||_slVisibleFor(SUBMISSION_LINKS[j],S.company,S.group)))j+=dir;
+  if(j<0||j>=SUBMISSION_LINKS.length)return;
+  var t=SUBMISSION_LINKS[idx];SUBMISSION_LINKS[idx]=SUBMISSION_LINKS[j];SUBMISSION_LINKS[j]=t;
+  _saveSubLinks();
+  renderSubLinks();renderOverviewSubLinks();
+  var st=document.getElementById('slStatus');
+  if(st){_slMsg(st,'Order changed — saving for everyone…',false);st.style.color="var(--tx3)";}
+  Promise.resolve(typeof _acePushShared==="function"?_acePushShared(true):false).then(function(ok){
+    if(!st)return;
+    if(ok){_slMsg(st,'✓ New order saved for everyone.',false);setTimeout(function(){st.style.display="none";},5000);}
+    else _slMsg(st,'⚠ Order not saved for everyone: '+(window._aceLastPushReason||"the website did not accept it")+'. It is kept here and will be sent again the next time you sign in as admin.',true);
   });
 }
 
@@ -17598,7 +17609,7 @@ function _buildFixedAnonMaps(groups){
   return maps;
 }
 function _aceLogout(){
-  try{localStorage.removeItem(_ACE_LOGIN_KEY);localStorage.removeItem(_AUTH_SESSION_KEY);sessionStorage.removeItem(_AUTH_SESSION_KEY);sessionStorage.removeItem(_ACE_ADMIN_PW_KEY);}catch(e){}
+  try{localStorage.removeItem(_ACE_LOGIN_KEY);localStorage.removeItem(_AUTH_SESSION_KEY);sessionStorage.removeItem(_AUTH_SESSION_KEY);sessionStorage.removeItem(_ACE_ADMIN_PW_KEY);sessionStorage.removeItem(_ACE_NOTES_PW_KEY);}catch(e){}
   try{sessionStorage.setItem('ace_show_gate','1');}catch(e){}
   location.reload();
 }
@@ -17610,17 +17621,114 @@ function _aceViewOnly(){
   var st=document.createElement("style");
   st.textContent='.ace-viewonly #liveSyncBtn,.ace-viewonly #liveSyncRefreshBtn,.ace-viewonly #liveSyncConnectFileBtn,'
     +'.ace-viewonly #ovAddToAllCard,.ace-viewonly #pdfUploadLbl,.ace-viewonly #pdfFileInput,.ace-viewonly #aiAddBtn,.ace-viewonly #trackAddWrap,'
-    +'.ace-viewonly #uploadModal,.ace-viewonly .pill-manage,.ace-viewonly [onclick^="openUpload"],.ace-viewonly [onclick^="removeSubLink"],'
+    +'.ace-viewonly #uploadModal,.ace-viewonly .pill-manage,.ace-viewonly [onclick^="openUpload"],.ace-viewonly [onclick^="removeSubLink"],.ace-viewonly [onclick^="moveSubLink"],'
     +'.ace-viewonly [onclick^="removePdf"],.ace-viewonly [onclick^="removeUpload"],.ace-viewonly [onclick^="addSubLink"]{display:none!important;}';
   document.head.appendChild(st);
   function no(){try{_aceSharedToast("View-only sign-in — changes can only be made with an admin password.",true);}catch(e){}}
   ["openUpload","handleFileSelect","processFile","toggleLiveSync","liveSyncNow","liveSyncConnectFile","liveSyncSaveNow",
-   "addSubLink","addSubLinkFromOverview","removeSubLink","handlePdfUpload","removePdf","removeUpload",
+   "addSubLink","addSubLinkFromOverview","removeSubLink","moveSubLink","handlePdfUpload","removePdf","removeUpload",
    "toggleExclusion","clearMetricExclusions","toggleManualSub","saveManualSubs","_aiSave","setLogo",
    "_saveContactsLS","_saveLocations","_saveSubLinks","openNameManager","openRosterManager","openDataRemover",
    "_dnSaveToFile","_rosterSaveToFile","_lsWriteBack","setPresOrder"].forEach(function(n){
     if(typeof window[n]==="function")window[n]=function(){no();return n==="_lsWriteBack"?Promise.resolve(false):undefined;};
   });
+}
+
+// ── Facilitator notes ───────────────────────────────────────────────────────────────────
+// Private notes on a company (or a whole group) that only ACE staff see: admins and
+// facilitators read everything; a facilitator can write only on their own groups. Companies
+// never see them. They live on the website (/api/notes), which re-checks every rule.
+var _facNotes={list:null,me:null,err:null,at:0,busy:false};
+function _notesPw(){try{return sessionStorage.getItem(_ACE_NOTES_PW_KEY)||"";}catch(e){return "";}}
+function _notesAllowed(){return !!(window.ACE_ADMIN||window.ACE_FACILITATOR||window.ACE_VIEWER)&&!window.ACE_SOLO_COMPANY;}
+async function _notesCall(method,body){
+  var base=_aceSyncBase();
+  if(!base)throw new Error("Notes are stored on the website. Open the dashboard from the website to read or write them.");
+  var pw=_notesPw();
+  if(!pw)throw new Error("Sign out and sign in again with your own password to use notes.");
+  var r=await fetch(base+"/api/notes",{method:method,cache:"no-store",headers:Object.assign({"x-ace-user":pw},body?{"content-type":"application/json"}:{}),body:body?JSON.stringify(body):undefined});
+  var j={};try{j=await r.json();}catch(e){}
+  if(!r.ok)throw new Error(j.error||("The notes service answered "+r.status+(r.status===404?" (api/notes.js isn't on the website yet)":"")));
+  return j;
+}
+async function _notesLoad(force){
+  if(_facNotes.busy)return;
+  if(!force&&_facNotes.list&&Date.now()-_facNotes.at<20000)return;
+  _facNotes.busy=true;
+  try{var j=await _notesCall("GET");_facNotes.list=j.notes||[];_facNotes.me=j.me||null;_facNotes.err=null;_facNotes.at=Date.now();}
+  catch(e){_facNotes.err=e.message||String(e);}
+  _facNotes.busy=false;
+}
+function _noteEsc(t){return String(t==null?"":t).replace(/[&<>"]/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c];});}
+function _noteCanWrite(group){
+  if(window.ACE_ADMIN)return true;
+  var f=window.ACE_FACILITATOR;if(!f)return false;
+  var nk2=function(x){return String(x||"").toLowerCase().replace(/[^a-z0-9]/g,"");};
+  return (f.groups||[]).some(function(g){return nk2(g)===nk2(group);});
+}
+function _noteKey(){return S.company==="__ALL__"?"*":S.company;}
+function _renderFacNotes(){
+  var host=document.getElementById("t-overview");
+  var old=document.getElementById("facNotesCard");if(old)old.remove();
+  if(!host||!_notesAllowed()||S.group==="__NETWORK__")return;
+  var card=document.createElement("div");card.id="facNotesCard";card.className="card";card.style.cssText="margin-top:22px;padding:16px 18px";
+  host.appendChild(card);
+  var key=_noteKey(),grp=S.group;
+  function draw(){
+    var h='<div style="display:flex;align-items:baseline;gap:10px;margin-bottom:10px"><div class="ct" style="margin:0">Facilitator notes</div><span style="font-size:10px;color:var(--tx4)">'+(key==="*"?"ACE "+_noteEsc(grp)+" (whole group)":_noteEsc(coDisp?coDisp(S.company):S.company)+" · ACE "+_noteEsc(grp))+' · visible to ACE staff only, never to companies</span></div>';
+    if(_facNotes.err){h+='<div style="font-size:12px;color:var(--re);padding:6px 0">'+_noteEsc(_facNotes.err)+'</div>';card.innerHTML=h;return;}
+    if(!_facNotes.list){h+='<div style="font-size:12px;color:var(--tx3);padding:6px 0">Loading notes…</div>';card.innerHTML=h;return;}
+    var mine=_facNotes.list.filter(function(n){return n.group===grp&&n.company===key;});
+    if(_noteCanWrite(grp)){
+      h+='<textarea id="facNoteText" rows="3" maxlength="4000" placeholder="Add a note for '+(key==="*"?"this group":_noteEsc(S.company))+'…" style="width:100%;box-sizing:border-box;font:inherit;font-size:12px;padding:8px 10px;border:1px solid var(--bd);border-radius:8px;background:var(--surf);color:var(--tx1);resize:vertical"></textarea>'
+        +'<div style="display:flex;gap:8px;align-items:center;margin:6px 0 12px"><button id="facNoteAdd" class="pill" style="cursor:pointer">Add note</button><span id="facNoteMsg" style="font-size:11px;color:var(--tx3)"></span></div>';
+    }else{
+      var fg=(window.ACE_FACILITATOR&&window.ACE_FACILITATOR.groups||[]).join(", ");
+      h+='<div style="font-size:11px;color:var(--tx3);margin-bottom:10px">You can read these notes. '+(fg?'You can add notes on your own groups: '+_noteEsc(fg)+'.':'Notes can only be added with a facilitator or admin sign-in.')+'</div>';
+    }
+    if(!mine.length)h+='<div style="font-size:12px;color:var(--tx4)">No notes yet.</div>';
+    mine.forEach(function(n){
+      var when=new Date(n.at).toLocaleString([],{year:"numeric",month:"short",day:"numeric",hour:"numeric",minute:"2-digit"});
+      h+='<div class="fnote" data-id="'+_noteEsc(n.id)+'" style="border-top:1px solid var(--bd2);padding:10px 0">'
+        +'<div style="font-size:11px;color:var(--tx3);margin-bottom:4px"><strong style="color:var(--tx2)">'+_noteEsc(n.author)+'</strong> · '+_noteEsc(when)+(n.edited?' · edited':'')
+        +(n.canEdit?' · <a href="#" data-act="edit" style="color:var(--n6)">Edit</a>':'')+(n.canDelete?' · <a href="#" data-act="del" style="color:var(--re)">Delete</a>':'')+'</div>'
+        +'<div class="fnote-body" style="font-size:13px;color:var(--tx1);white-space:pre-wrap;word-break:break-word">'+_noteEsc(n.text)+'</div></div>';
+    });
+    card.innerHTML=h;
+    var msg=function(t,bad){var m=document.getElementById("facNoteMsg");if(m){m.textContent=t;m.style.color=bad?"var(--re)":"var(--tx3)";}};
+    var add=document.getElementById("facNoteAdd");
+    if(add)add.onclick=async function(){
+      var ta=document.getElementById("facNoteText");var text=(ta.value||"").trim();if(!text){msg("Write a note first.",true);return;}
+      add.disabled=true;msg("Saving…");
+      try{await _notesCall("POST",{op:"add",group:grp,company:key,text:text});await _notesLoad(true);draw();}
+      catch(e){add.disabled=false;msg(e.message,true);}
+    };
+    card.querySelectorAll(".fnote [data-act]").forEach(function(a){
+      a.onclick=async function(ev){
+        ev.preventDefault();
+        var row=a.closest(".fnote"),id=row.getAttribute("data-id");
+        var n=_facNotes.list.filter(function(x){return x.id===id;})[0];if(!n)return;
+        try{
+          if(a.getAttribute("data-act")==="del"){
+            if(!confirm("Delete this note? This can't be undone."))return;
+            await _notesCall("POST",{op:"delete",id:id});await _notesLoad(true);draw();
+          }else{
+            var body=row.querySelector(".fnote-body");
+            body.innerHTML='<textarea rows="3" maxlength="4000" style="width:100%;box-sizing:border-box;font:inherit;font-size:12px;padding:8px 10px;border:1px solid var(--bd);border-radius:8px;background:var(--surf);color:var(--tx1)">'+_noteEsc(n.text)+'</textarea>'
+              +'<div style="margin-top:6px;display:flex;gap:8px"><button class="pill fn-save" style="cursor:pointer">Save</button><button class="pill fn-cancel" style="cursor:pointer">Cancel</button><span class="fn-err" style="font-size:11px;color:var(--re)"></span></div>';
+            body.querySelector(".fn-cancel").onclick=draw;
+            body.querySelector(".fn-save").onclick=async function(){
+              var t=body.querySelector("textarea").value.trim();if(!t)return;
+              try{await _notesCall("POST",{op:"edit",id:id,text:t});await _notesLoad(true);draw();}
+              catch(e){body.querySelector(".fn-err").textContent=e.message;}
+            };
+          }
+        }catch(e){alert(e.message);}
+      };
+    });
+  }
+  draw();
+  _notesLoad(_facNotes.list==null).then(function(){if(document.getElementById("facNotesCard")===card)draw();});
 }
 // Which company does this sign-in open for the group chosen at the gate? A company's password
 // only works with a group it belongs to: null when it isn't on that group's roster.
@@ -17636,7 +17744,7 @@ function _authCompanyFor(who,grp){
 }
 function _authEnter(who,grp){
   var gate=document.getElementById('loginGate');
-  var _vw=false;try{var _ss=JSON.parse(sessionStorage.getItem(_AUTH_SESSION_KEY)||"null");_vw=!!(_ss&&_ACE_VIEWER_HASHES.indexOf(_ss.h)!==-1);}catch(e){}
+  var _vw=false;try{var _ss=JSON.parse(sessionStorage.getItem(_AUTH_SESSION_KEY)||"null");_vw=!!(_ss&&_isViewerHash(_ss.h));window.ACE_FACILITATOR=(who==="ACE"&&_ss&&_facByHash(_ss.h))||null;}catch(e){}
   window.ACE_VIEWER=(who==="ACE")&&_vw;
   window.ACE_ADMIN=(who==="ACE")&&!_vw;
   if(window.ACE_VIEWER)_aceViewOnly();
@@ -17707,6 +17815,7 @@ function _showPasswordGate(coParam){
     if(grp==="__ACE__")grp="";
     try{sessionStorage.setItem(_AUTH_SESSION_KEY,JSON.stringify({who:res.who,h:res.h,g:grp}));}catch(e){}
     try{if(res.admin&&!res.viewer)sessionStorage.setItem(_ACE_ADMIN_PW_KEY,(inp.value||"").replace(/^\s+|\s+$/g,""));else sessionStorage.removeItem(_ACE_ADMIN_PW_KEY);}catch(e){}
+    try{if(res.fac||res.admin||res.viewer)sessionStorage.setItem(_ACE_NOTES_PW_KEY,(inp.value||"").replace(/^\s+|\s+$/g,""));else sessionStorage.removeItem(_ACE_NOTES_PW_KEY);}catch(e){}
     if(!_authEnter(res.who,grp)){
       try{sessionStorage.removeItem(_AUTH_SESSION_KEY);}catch(e){}
       err.textContent="Incorrect password for this group. Check the group you picked and your password.";err.style.display="block";
