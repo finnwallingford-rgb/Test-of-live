@@ -2568,6 +2568,9 @@ function lastDataQIdx(grpName){
 }
 
 let S={group:"Accelerate",company:"Ottawa",tab:"overview",benchM:FM[0],trendM:FM[0],aceM:FM[0],opsM:FM[0],netGroup:"__ALL__",qStart:Math.max(0,lastDataQIdx("Accelerate")-8),qEnd:lastDataQIdx("Accelerate"),netQ:null};
+// One revenue range for the whole network view: the Scale Comparison tab and the Marketing Data tab share it,
+// so picking a range on either one changes both. (-1 = all ranges; the company Scale Comparison keeps its own.)
+(function(){var v=0;["netScaleBandIdx","mktBandIdx"].forEach(function(k){Object.defineProperty(S,k,{get:function(){return v;},set:function(x){v=(x==null||isNaN(x))?0:x;},enumerable:true,configurable:true});});})();
 let DS={key:null,fmt:null,hi:null,tab:"chart"};
 
 // ── FORMATTERS ──
@@ -10421,9 +10424,11 @@ function getAllCompanies(grp){
 var _gpaStartIdx=(function(){var idx=QQ.indexOf("Q2 2025");return idx>=0?idx:QQ.length;}());
 function isGpaMk(mk){return mk&&mk.indexOf('GPA')>=0;}
 function gpaQOk(q){return QQ.indexOf(q)>=_gpaStartIdx;}
-function getLatestVal(met,mk,co){
+function getLatestVal(met,mk,co){return _getLatestValAt(met,mk,co,QQ.length-1);}
+// Same, but only looks at quarters up to endIdx (an index into QQ) - the end of the top range slider.
+function _getLatestValAt(met,mk,co,endIdx){
   var md=met[mk]||{};var gpa=isGpaMk(mk);
-  for(var i=QQ.length-1;i>=0;i--){if(gpa&&!gpaQOk(QQ[i]))continue;var v=md[QQ[i]]&&md[QQ[i]].companies&&md[QQ[i]].companies[co];if(v!=null&&!isNaN(v))return{val:v,q:QQ[i]};}
+  for(var i=Math.min(endIdx==null?QQ.length-1:endIdx,QQ.length-1);i>=0;i--){if(gpa&&!gpaQOk(QQ[i]))continue;var v=md[QQ[i]]&&md[QQ[i]].companies&&md[QQ[i]].companies[co];if(v!=null&&!isNaN(v))return{val:v,q:QQ[i]};}
   return null;
 }
 function jumpToGroup(group){
@@ -12428,6 +12433,9 @@ function renderNetScaleComp(){
   var overlay=document.getElementById('net-scalecomp');if(!overlay)return;
   overlay.classList.remove('hidden');overlay.innerHTML='';
   var wrap=overlay;
+  // The top range slider's end quarter sets "latest" for everything on this page.
+  var _rngEnd=(S.qEnd!=null)?Math.min(S.qEnd,QQ.length-1):QQ.length-1;
+  function getLatestVal(met,mk,co){return _getLatestValAt(met,mk,co,_rngEnd);}
 
   var all=getAllCompanies("__ALL__");
   function latestRev(entry){var lv=getLatestVal(entry.metrics,"Total Sales",entry.company);return lv?lv.val:null;}
@@ -13058,6 +13066,9 @@ function renderNetMarketing(){
   var overlay=document.getElementById('net-marketing');if(!overlay)return;
   overlay.classList.remove('hidden');overlay.innerHTML='';
   var wrap=overlay;
+  // The top range slider's end quarter sets "latest" for everything on this page, so moving the slider moves these numbers too.
+  var _rngEnd=(S.qEnd!=null)?Math.min(S.qEnd,QQ.length-1):QQ.length-1;
+  function getLatestVal(met,mk,co){return _getLatestValAt(met,mk,co,_rngEnd);}
 
   if(!S.mktBandIdx)S.mktBandIdx=0;
   if(!S.mktCenterMode)S.mktCenterMode='median';
@@ -13103,7 +13114,7 @@ function renderNetMarketing(){
 
   var titleWrap=document.createElement('div');
   titleWrap.innerHTML='<div class="stitle sn" style="margin-bottom:3px">Benchmark Report - Revenue Band Analysis</div>'+
-    '<div style="font-size:11px;color:var(--tx2);line-height:1.6;max-width:560px">Top quartile, median, and bottom quartile for every metric by revenue tier. Select a revenue range to view its benchmark data and the companies within it.</div>';
+    '<div style="font-size:11px;color:var(--tx2);line-height:1.6;max-width:560px">Top quartile, median, and bottom quartile for every metric by revenue tier. Select a revenue range (shared with Scale Comparison) to view its benchmark data and the companies within it.</div>';
   topBar.appendChild(titleWrap);
 
   var dropWrap=document.createElement('div');
@@ -13167,7 +13178,7 @@ function renderNetMarketing(){
   cardHdr.innerHTML=
     '<div>'+
       '<div style="font-size:16px;font-weight:800;color:var(--tx)">'+band.l+' Annual Revenue</div>'+
-      '<div style="font-size:10.5px;color:var(--tx3);margin-top:2px">ACE Network · Trailing 12 months · '+bandCos.length+' companies reporting</div>'+
+      '<div style="font-size:10.5px;color:var(--tx3);margin-top:2px">ACE Network · Trailing 12 months · as of '+QQ[_rngEnd]+' · '+bandCos.length+' companies reporting</div>'+
     '</div>'+
     '<div style="display:flex;gap:6px">'+
       '<span style="padding:4px 9px;border-radius:20px;font-size:9px;font-weight:800;background:rgba(7,126,63,.12);color:var(--g6);text-transform:uppercase;letter-spacing:.04em">Top 25%</span>'+
@@ -13604,7 +13615,7 @@ function renderNetMarketing(){
   var growthData=[];
   bandCos.forEach(function(e){
     var compQs=QQ.filter(function(q){
-      return e.metrics&&e.metrics[gm.k]&&e.metrics[gm.k][q]&&
+      return QQ.indexOf(q)<=_rngEnd&&e.metrics&&e.metrics[gm.k]&&e.metrics[gm.k][q]&&
              e.metrics[gm.k][q].companies&&e.metrics[gm.k][q].companies[e.company]!=null&&
              ok(e.metrics[gm.k][q].companies[e.company],gm.f);
     });
