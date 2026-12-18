@@ -2243,7 +2243,7 @@ function _authOn(){return !!ACE_AUTH&&!IS_EXPORTED;}
 // Admin passwords (exact capitalisation) open everything and can update
 // the website for everyone. Only their hashes are in the page; the website checks the same
 // hashes (api/data.js), so the passwords themselves aren't readable from the page.
-var _ACE_ADMIN_HASHES=["c5bbed28d6406d0efba843a1765910f781da12c52a53d021af0701dc44c7fa89","ce0b8f1c30cba7cc7550b611759f263d5554fb648a9660822d75e60ea55d737a","9ad8a9ed06a37d5315a5a589f9348c0afdad2836ac7515fb92918e03be3ff8d5"];
+var _ACE_ADMIN_HASHES=["c5bbed28d6406d0efba843a1765910f781da12c52a53d021af0701dc44c7fa89","ce0b8f1c30cba7cc7550b611759f263d5554fb648a9660822d75e60ea55d737a","9ad8a9ed06a37d5315a5a589f9348c0afdad2836ac7515fb92918e03be3ff8d5","77153b369c20273a9f7c02d09cd2cc17149c5d8303c1f3343d69d2497739d111"];
 // View-only passwords (exact capitalisation): see every group and company like an admin,
 // but can't change anything (the website doesn't accept their saves either).
 var _ACE_VIEWER_HASHES=["0d10d6dff671fb0cdb94cdf1b6deec74fe3b214da1712853b131470dd9235875"];
@@ -2254,7 +2254,10 @@ function _adminHash(pw){return _sha256Hex("ace-admin|"+String(pw||"").replace(/^
 // "Add Facilitator.command" (add_facilitator.py), which also updates api/notes.js.
 var _ACE_FACILITATORS=[/*FAC*/];
 function _facByHash(h){return _ACE_FACILITATORS.filter(function(f){return f.h===h;})[0]||null;}
-function _isViewerHash(h){return _ACE_VIEWER_HASHES.indexOf(h)!==-1||!!_facByHash(h);}
+// Marketing sign-in ("MRKT"): read-only, and the page only ever shows the Marketing Data tab on the Overall view.
+var _ACE_MKT_HASHES=["0707a39b97b32e27ddc7e5b77b8151648a0807078f5994af8d8ae150031cf4da"];
+function _isMktHash(h){return _ACE_MKT_HASHES.indexOf(h)!==-1;}
+function _isViewerHash(h){return _ACE_VIEWER_HASHES.indexOf(h)!==-1||!!_facByHash(h)||_isMktHash(h);}
 var _ACE_NOTES_PW_KEY="acegate_notes";   // facilitator/admin password, sent to /api/notes only
 var _ACE_ADMIN_PW_KEY="acegate_admin";   // this tab's admin sign-in, for saving updates to the website
 window.ACE_ADMIN=false;   // true only after an admin password signs in — renaming/roster editing need it
@@ -2272,6 +2275,7 @@ function _authWho(pw,preferCo,grp){
   pw=String(pw||"").replace(/^\s+|\s+$/g,"");if(!pw)return null;
   var ah=_adminHash(pw);if(_ACE_ADMIN_HASHES.indexOf(ah)!==-1)return {who:"ACE",h:ah,admin:true};
   if(_ACE_VIEWER_HASHES.indexOf(ah)!==-1)return {who:"ACE",h:ah,viewer:true};
+  if(_isMktHash(ah))return {who:"ACE",h:ah,viewer:true,mkt:true};
   var _fc=_facByHash(ah);if(_fc)return {who:"ACE",h:ah,viewer:true,fac:_fc.name};
   var h=_authHash(pw);
   if((ACE_AUTH.master||[]).indexOf(h)!==-1)return {who:"ACE",h:h};
@@ -5218,7 +5222,7 @@ function renderDrillPeers(){
 // can use one-handed on a phone. Width-based rather than user-agent sniffing
 // so it also kicks in for a resized/narrow desktop window and un-locks again
 // if the window widens back out.
-function _isMobileView(){return window.innerWidth<=760;}
+function _isMobileView(){return !window.ACE_MKT&&window.innerWidth<=760;}
 function _applyMobileLock(){
   var mob=_isMobileView();
   document.body.classList.toggle("mobile-lock",mob);
@@ -17742,6 +17746,26 @@ function _aceLogout(){
   try{sessionStorage.setItem('ace_show_gate','1');}catch(e){}
   location.reload();
 }
+// ── Marketing sign-in: Overall view, Marketing Data tab only ─────────────────
+function _aceMarketingOnly(){
+  if(window._aceMktOn)return;window._aceMktOn=true;
+  document.body.classList.add("ace-mkt");
+  var st=document.createElement("style");
+  st.textContent='.ace-mkt #tabs .tab:not([data-t="marketing"]),.ace-mkt #tab-mgr-wrap,.ace-mkt #pills,.ace-mkt #gSel,.ace-mkt #cSel,.ace-mkt #coh,.ace-mkt #expDropWrap,.ace-mkt #dlBtn,.ace-mkt #netPills,.ace-mkt #facNotesCard{display:none!important;}'
+    +'.ace-mkt #tabs .tab[data-t="marketing"]{display:inline-flex!important;}';
+  document.head.appendChild(st);
+  var gs=document.getElementById("gSel");
+  S.group="__NETWORK__";S.company="__ALL__";S.netGroup="__ALL__";S.tab="marketing";
+  try{_netResetRange();}catch(e){}
+  if(gs)gs.value="__NETWORK__";
+  document.body.classList.add("net-mode");
+  try{buildCSel();}catch(e){}
+  // Any attempt to go to another tab or group lands back on Marketing Data.
+  var orig=window._aceTabClick;
+  window._aceTabClick=function(){return orig("marketing");};
+  if(gs)gs.addEventListener("change",function(){gs.value="__NETWORK__";S.group="__NETWORK__";window._aceTabClick("marketing");},true);
+  window._aceTabClick("marketing");
+}
 // ── View-only sign-in (facilitators) ────────────────────────────────────────
 // Sees everything; every control that changes data or settings is hidden or blocked.
 function _aceViewOnly(){
@@ -17769,7 +17793,7 @@ function _aceViewOnly(){
 // never see them. They live on the website (/api/notes), which re-checks every rule.
 var _facNotes={list:null,me:null,err:null,at:0,busy:false};
 function _notesPw(){try{return sessionStorage.getItem(_ACE_NOTES_PW_KEY)||"";}catch(e){return "";}}
-function _notesAllowed(){return !!(window.ACE_ADMIN||window.ACE_FACILITATOR||window.ACE_VIEWER)&&!window.ACE_SOLO_COMPANY;}
+function _notesAllowed(){return !window.ACE_MKT&&!!(window.ACE_ADMIN||window.ACE_FACILITATOR||window.ACE_VIEWER)&&!window.ACE_SOLO_COMPANY;}
 async function _notesCall(method,body){
   var base=_aceSyncBase();
   if(!base)throw new Error("Notes are stored on the website. Open the dashboard from the website to read or write them.");
@@ -17873,16 +17897,17 @@ function _authCompanyFor(who,grp){
 }
 function _authEnter(who,grp){
   var gate=document.getElementById('loginGate');
-  var _vw=false;try{var _ss=JSON.parse(sessionStorage.getItem(_AUTH_SESSION_KEY)||"null");_vw=!!(_ss&&_isViewerHash(_ss.h));window.ACE_FACILITATOR=(who==="ACE"&&_ss&&_facByHash(_ss.h))||null;}catch(e){}
+  var _vw=false,_ss2=null;try{var _ss=JSON.parse(sessionStorage.getItem(_AUTH_SESSION_KEY)||"null");_ss2=_ss;_vw=!!(_ss&&_isViewerHash(_ss.h));window.ACE_FACILITATOR=(who==="ACE"&&_ss&&_facByHash(_ss.h))||null;}catch(e){}
   window.ACE_VIEWER=(who==="ACE")&&_vw;
   window.ACE_ADMIN=(who==="ACE")&&!_vw;
+  window.ACE_MKT=!!(_ss2&&_isMktHash(_ss2.h))&&who==="ACE";
   if(window.ACE_VIEWER)_aceViewOnly();
   if(who==="ACE"&&window._aceSharedErr){setTimeout(function(){
     var q=(BASE_DB&&BASE_DB.submission_counts&&BASE_DB.submission_counts.quarter)||"";
     _aceSharedToast("Couldn't load the newest shared data from the website ("+window._aceSharedErr.slice(0,90)+"). Showing the data built into this page"+(q?" ("+q+")":"")+".",true);
     var t=document.getElementById("aceSharedToast");if(t){clearTimeout(t._h);t.style.maxWidth="440px";t._h=setTimeout(function(){t.remove();},20000);}
   },900);}
-  if(who==="ACE"){if(gate)gate.style.display="none";if(grp&&DB.groups[grp])S.group=grp;init();_authLabelSignOut();
+  if(who==="ACE"){if(gate)gate.style.display="none";if(grp&&DB.groups[grp])S.group=grp;init();_authLabelSignOut();if(window.ACE_MKT)_aceMarketingOnly();
     try{if(window.ACE_ADMIN===true&&localStorage.getItem("acesync_pending")==="1")setTimeout(function(){_acePushShared(true);},2500);}catch(e){}
     return true;}
   var match=_authCompanyFor(who,grp);
@@ -17944,7 +17969,7 @@ function _showPasswordGate(coParam){
     if(grp==="__ACE__")grp="";
     try{sessionStorage.setItem(_AUTH_SESSION_KEY,JSON.stringify({who:res.who,h:res.h,g:grp}));}catch(e){}
     try{if(res.admin&&!res.viewer)sessionStorage.setItem(_ACE_ADMIN_PW_KEY,(inp.value||"").replace(/^\s+|\s+$/g,""));else sessionStorage.removeItem(_ACE_ADMIN_PW_KEY);}catch(e){}
-    try{if(res.fac||res.admin||res.viewer)sessionStorage.setItem(_ACE_NOTES_PW_KEY,(inp.value||"").replace(/^\s+|\s+$/g,""));else sessionStorage.removeItem(_ACE_NOTES_PW_KEY);}catch(e){}
+    try{if(!res.mkt&&(res.fac||res.admin||res.viewer))sessionStorage.setItem(_ACE_NOTES_PW_KEY,(inp.value||"").replace(/^\s+|\s+$/g,""));else sessionStorage.removeItem(_ACE_NOTES_PW_KEY);}catch(e){}
     if(!_authEnter(res.who,grp)){
       try{sessionStorage.removeItem(_AUTH_SESSION_KEY);}catch(e){}
       err.textContent="Incorrect password for this group. Check the group you picked and your password.";err.style.display="block";

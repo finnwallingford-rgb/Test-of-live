@@ -29,6 +29,7 @@ const ADMIN_HASHES = [
   "c5bbed28d6406d0efba843a1765910f781da12c52a53d021af0701dc44c7fa89",
   "ce0b8f1c30cba7cc7550b611759f263d5554fb648a9660822d75e60ea55d737a",
   "9ad8a9ed06a37d5315a5a589f9348c0afdad2836ac7515fb92918e03be3ff8d5",
+  "77153b369c20273a9f7c02d09cd2cc17149c5d8303c1f3343d69d2497739d111",
 ];
 const VIEWER_HASHES = ["0d10d6dff671fb0cdb94cdf1b6deec74fe3b214da1712853b131470dd9235875"];
 // Added by "Add Facilitator.command" (add_facilitator.py): [{name, h, groups:[...]}]
