@@ -2123,6 +2123,17 @@ var IS_EXPORTED=false;
 var ACE_NO_DATA_BEFORE={"the stone man":"Q3 2025"};
 function _aceQKey(q){var m=/^Q([1-4])\s+(\d{4})$/.exec(String(q));return m?(+m[2])*4+(+m[1]):null;}
 function _aceTooEarly(co,q){var lim=ACE_NO_DATA_BEFORE[String(co).trim().toLowerCase()];if(!lim)return false;var a=_aceQKey(q),b=_aceQKey(lim);return a!=null&&a<b;}
+// The forms call the three LC groups "Leader's Circle Finance / Operations / Sales"; the workbook tabs (and so the
+// dashboard groups) are "LC Finance / LC Operations / LC Sales & Marketing". Treat them as the same group.
+function _aceCanonGroupName(g){
+  var t=String(g==null?"":g).replace(/^ace\s+(of\s+)?/i,"").trim();
+  var m=/^(?:leader['\u2019`]?s?|lc)\s*(?:circle)?\s*[:\-\u2013]?\s*(fin\w*|op\w*|sales\w*|marketing)/i.exec(t);
+  if(!m)return g;var k=m[1].toLowerCase();
+  return k.indexOf("fin")===0?"LC Finance":k.indexOf("op")===0?"LC Operations":"LC Sales & Marketing";
+}
+function _aceCanonRawGroups(db){
+  if(!db)return;["raw_financial","raw_gpa"].forEach(function(k){(db[k]||[]).forEach(function(r){if(r&&r.group){var c=_aceCanonGroupName(r.group);if(c!==r.group)r.group=c;}});});
+}
 function _aceStartLimitCut(db){
   if(!db||!db.groups)return 0;var n=0;
   Object.keys(db.groups).forEach(function(g){var mets=db.groups[g].metrics||{};
@@ -2549,6 +2560,9 @@ function _freeHiddenCharts(){
 
 // Returns the QQ index of the last quarter that has any data for the given group.
 // Falls back to QQ.length-1 if nothing found.
+// Entering the network view: the range runs up to the newest quarter any group has data for, not whatever
+// quarter the company you were just looking at ended on (the network pages use the range's end as "latest").
+function _netResetRange(){var e=lastDataQIdx("__NETWORK__");S.qEnd=e;S.qStart=Math.max(0,e-8);try{updateQSliderUI();}catch(x){}}
 function lastDataQIdx(grpName){
   // "__NETWORK__" (and any missing/unknown group) scans every group instead
   // of bailing out to the literal end of QQ — QQ's tail is now generated
@@ -2988,7 +3002,7 @@ async function _lsPoll(){
         rebuildGSel();
         if(S.group!=="__NETWORK__"&&!DB.groups[S.group]){
           gs.value="__NETWORK__";
-          S.group="__NETWORK__";S.company="__ALL__";S.netGroup=S.netGroup||"__ALL__";
+          S.group="__NETWORK__";S.company="__ALL__";S.netGroup=S.netGroup||"__ALL__";_netResetRange();
           document.body.classList.add("net-mode");
         }else{
           gs.value=S.group;
@@ -4784,7 +4798,7 @@ function openRosterManager(){
     var list=_rosterRemovedList().filter(function(r){return !(r.g===g&&r.c==="*");});list.push({g:g,c:"*",at:Date.now()});_rosterSave(list);
     _applyRosterRemovals();recomputeAce();
     var gs=document.getElementById("gSel");
-    S.group="__NETWORK__";S.company="__ALL__";S.netGroup="__ALL__";S.tab="overview";
+    S.group="__NETWORK__";S.company="__ALL__";S.netGroup="__ALL__";S.tab="overview";_netResetRange();
     if(typeof rebuildGSel==="function")rebuildGSel();if(gs)gs.value="__NETWORK__";
     document.body.classList.add("net-mode");buildCSel();render();
     ov.remove();
@@ -4813,6 +4827,7 @@ function openRosterManager(){
 function _applyFormsOnlyRoster(){
   try{
     if(window.ACE_SOLO_COMPANY)return;
+    _aceCanonRawGroups(DB);
     function nk(x){return String(x||"").toLowerCase().replace(/[^a-z]/g,"");}
     var known=[];
     Object.keys(DB.groups||{}).forEach(function(g){known.push(nk(g));});
@@ -5244,7 +5259,7 @@ function init(){
     S.group=COMPANY_CONFIG.group;
     S.company=COMPANY_CONFIG.company;
   }
-  gs.addEventListener("change",e=>{S.group=e.target.value;S.qPin=null;if(S.group==="__NETWORK__"){S.company="__ALL__";S.tab="overview";S.netGroup=S.netGroup||"__ALL__";document.body.classList.add("net-mode");["coNm","coBg","coSb"].forEach(function(id2){var el=document.getElementById(id2);if(el)el.textContent="";});var _ca=document.getElementById("coAv");if(_ca){_ca.textContent="";_ca.style.background="";}var _ck=document.getElementById("coKpis");if(_ck)_ck.innerHTML="";buildCSel();document.querySelectorAll("[id^=t-]").forEach(t=>t.classList.add("hidden"));var nd=document.getElementById("t-overview");if(nd)nd.classList.remove("hidden");document.querySelectorAll(".tab").forEach(b=>b.classList.toggle("active",b.dataset.t==="overview"));var _mb=document.querySelector('[data-t="marketing"]');if(_mb)_mb.style.display="";var _qgb=document.querySelector('[data-t="qgrowth"]');if(_qgb)_qgb.style.display="none";var _reb=document.querySelector('[data-t="reminderemails"]');if(_reb)_reb.style.display="";var _ccb=document.querySelector('[data-t="cocompare"]');if(_ccb)_ccb.style.display="";var _mapb=document.querySelector('[data-t="map"]');if(_mapb)_mapb.style.display="";_freeHiddenCharts();buildNetPills();renderCurrentNetTab();}else{const cos=getCos();S.company=window.ACE_SOLO_COMPANY||cos[0]||"";S.qEnd=lastDataQIdx(S.group);S.tab="overview";buildCSel();document.body.classList.remove("net-mode");document.querySelectorAll("[id^=t-]").forEach(t=>t.classList.add("hidden"));const _ndo=document.getElementById("t-overview");if(_ndo)_ndo.classList.remove("hidden");document.querySelectorAll(".tab").forEach(b=>b.classList.toggle("active",b.dataset.t==="overview"));var _qgb2=document.querySelector('[data-t="qgrowth"]');if(_qgb2)_qgb2.style.display="";var _mapb2=document.querySelector('[data-t="map"]');if(_mapb2)_mapb2.style.display="none";render();}});
+  gs.addEventListener("change",e=>{S.group=e.target.value;S.qPin=null;if(S.group==="__NETWORK__"){S.company="__ALL__";_netResetRange();S.tab="overview";S.netGroup=S.netGroup||"__ALL__";document.body.classList.add("net-mode");["coNm","coBg","coSb"].forEach(function(id2){var el=document.getElementById(id2);if(el)el.textContent="";});var _ca=document.getElementById("coAv");if(_ca){_ca.textContent="";_ca.style.background="";}var _ck=document.getElementById("coKpis");if(_ck)_ck.innerHTML="";buildCSel();document.querySelectorAll("[id^=t-]").forEach(t=>t.classList.add("hidden"));var nd=document.getElementById("t-overview");if(nd)nd.classList.remove("hidden");document.querySelectorAll(".tab").forEach(b=>b.classList.toggle("active",b.dataset.t==="overview"));var _mb=document.querySelector('[data-t="marketing"]');if(_mb)_mb.style.display="";var _qgb=document.querySelector('[data-t="qgrowth"]');if(_qgb)_qgb.style.display="none";var _reb=document.querySelector('[data-t="reminderemails"]');if(_reb)_reb.style.display="";var _ccb=document.querySelector('[data-t="cocompare"]');if(_ccb)_ccb.style.display="";var _mapb=document.querySelector('[data-t="map"]');if(_mapb)_mapb.style.display="";_freeHiddenCharts();buildNetPills();renderCurrentNetTab();}else{const cos=getCos();S.company=window.ACE_SOLO_COMPANY||cos[0]||"";S.qEnd=lastDataQIdx(S.group);S.tab="overview";buildCSel();document.body.classList.remove("net-mode");document.querySelectorAll("[id^=t-]").forEach(t=>t.classList.add("hidden"));const _ndo=document.getElementById("t-overview");if(_ndo)_ndo.classList.remove("hidden");document.querySelectorAll(".tab").forEach(b=>b.classList.toggle("active",b.dataset.t==="overview"));var _qgb2=document.querySelector('[data-t="qgrowth"]');if(_qgb2)_qgb2.style.display="";var _mapb2=document.querySelector('[data-t="map"]');if(_mapb2)_mapb2.style.display="none";render();}});
   document.getElementById("cSel").addEventListener("change",function(e){if(S.group==="__NETWORK__"){S.netGroup=e.target.value;renderNetwork();}else{S.company=e.target.value;render();}});
   window._aceTabClick=function(tabName){
     try{
@@ -5252,7 +5267,7 @@ function init(){
       _cleanOverlays();
       var _prevTab=S.tab,_prevGroup=S.group;
       S.tab=tabName;
-      if(S.tab==="network"){S.tab="overview";S.group="__NETWORK__";S.company="__ALL__";S.netGroup=S.netGroup||"__ALL__";const gs=document.getElementById("gSel");if(gs)gs.value="__NETWORK__";buildCSel();}
+      if(S.tab==="network"){S.tab="overview";S.group="__NETWORK__";S.company="__ALL__";S.netGroup=S.netGroup||"__ALL__";_netResetRange();const gs=document.getElementById("gSel");if(gs)gs.value="__NETWORK__";buildCSel();}
       if(S.group==="__NETWORK__"){document.body.classList.add("net-mode");["coNm","coBg","coSb"].forEach(function(id4){var el4=document.getElementById(id4);if(el4)el4.textContent="";});var _ca4=document.getElementById("coAv");if(_ca4){_ca4.textContent="";_ca4.style.background="";_ca4.style.boxShadow="";}var _ck4=document.getElementById("coKpis");if(_ck4)_ck4.innerHTML="";}else{document.body.classList.remove("net-mode");}
       document.querySelectorAll(".tab").forEach(b=>b.classList.remove("active"));
       var activeBtn=document.querySelector('.tab[data-t="'+S.tab+'"]');if(activeBtn)activeBtn.classList.add("active");
@@ -5753,7 +5768,7 @@ function _renderCoHeader(){
   cos.forEach((co,i)=>{const cc=COLORS[i%COLORS.length];const btn=document.createElement("button");btn.className="pill"+(co===S.company?" active":"");btn.textContent=coDisp(co);if(co===S.company)btn.style.cssText=`background:${cc}18;color:${cc};border-color:${cc};`;btn.addEventListener("click",()=>{S.company=co;document.getElementById("cSel").value=co;render();});pn.appendChild(btn);});
   if(_rosterEditable()){const nb=document.createElement("button");nb.className="pill pill-manage";nb.textContent="Company names";nb.title="Change how companies are named on the dashboard and in presentations";nb.addEventListener("click",openNameManager);pn.appendChild(nb);const mb=document.createElement("button");mb.className="pill pill-manage";mb.style.marginLeft="6px";mb.textContent="Manage roster";mb.title="Remove or restore companies in this group";mb.addEventListener("click",openRosterManager);pn.appendChild(mb);const db2=document.createElement("button");db2.className="pill pill-manage";db2.style.marginLeft="6px";db2.textContent="Remove data";db2.title="Delete a single value (outlier or typo) for everyone";db2.addEventListener("click",openDataRemover);pn.appendChild(db2);}
 }
-function render(){try{_aceStartLimitCut(DB);}catch(e){}applyMetricExclusions();_cleanOverlays();var _niBtn=document.getElementById("tab-btn-netintel");if(_niBtn)_niBtn.style.display=S.group==="__NETWORK__"?"":"none";var _mktBtn=document.querySelector('[data-t="marketing"]');if(_mktBtn)_mktBtn.style.display=S.group==="__NETWORK__"?"":"none";var _qgBtn=document.querySelector('[data-t="qgrowth"]');if(_qgBtn)_qgBtn.style.display=S.group==="__NETWORK__"?"none":"";var _tmBtn=document.querySelector('[data-t="timemachine"]');if(_tmBtn)_tmBtn.style.display=S.group==="__NETWORK__"?"":"none";var _reBtn=document.querySelector('[data-t="reminderemails"]');if(_reBtn)_reBtn.style.display=S.group==="__NETWORK__"?"":"none";var _ccBtn=document.querySelector('[data-t="cocompare"]');if(_ccBtn)_ccBtn.style.display=S.group==="__NETWORK__"?"":"none";var _mapBtn=document.querySelector('[data-t="map"]');if(_mapBtn)_mapBtn.style.display=S.group==="__NETWORK__"?"":"none";if(S.group==="__NETWORK__"){document.querySelectorAll("[id^=t-]").forEach(function(t){t.classList.add("hidden");});var nd=document.getElementById("t-"+(S.tab||"overview"));if(nd)nd.classList.remove("hidden");document.body.classList.add("net-mode");_freeHiddenCharts();buildNetPills();renderCurrentNetTab();return;}document.body.classList.remove("net-mode");_freeHiddenCharts();
+function render(){try{_aceStartLimitCut(DB);_aceCanonRawGroups(DB);}catch(e){}applyMetricExclusions();_cleanOverlays();var _niBtn=document.getElementById("tab-btn-netintel");if(_niBtn)_niBtn.style.display=S.group==="__NETWORK__"?"":"none";var _mktBtn=document.querySelector('[data-t="marketing"]');if(_mktBtn)_mktBtn.style.display=S.group==="__NETWORK__"?"":"none";var _qgBtn=document.querySelector('[data-t="qgrowth"]');if(_qgBtn)_qgBtn.style.display=S.group==="__NETWORK__"?"none":"";var _tmBtn=document.querySelector('[data-t="timemachine"]');if(_tmBtn)_tmBtn.style.display=S.group==="__NETWORK__"?"":"none";var _reBtn=document.querySelector('[data-t="reminderemails"]');if(_reBtn)_reBtn.style.display=S.group==="__NETWORK__"?"":"none";var _ccBtn=document.querySelector('[data-t="cocompare"]');if(_ccBtn)_ccBtn.style.display=S.group==="__NETWORK__"?"":"none";var _mapBtn=document.querySelector('[data-t="map"]');if(_mapBtn)_mapBtn.style.display=S.group==="__NETWORK__"?"":"none";if(S.group==="__NETWORK__"){document.querySelectorAll("[id^=t-]").forEach(function(t){t.classList.add("hidden");});var nd=document.getElementById("t-"+(S.tab||"overview"));if(nd)nd.classList.remove("hidden");document.body.classList.add("net-mode");_freeHiddenCharts();buildNetPills();renderCurrentNetTab();return;}document.body.classList.remove("net-mode");_freeHiddenCharts();
   _renderCoHeader();
   if(S.group!=="__NETWORK__"){
     if(S.qPin!=null&&QQ.indexOf(S.qPin)!==-1){
@@ -13062,13 +13077,37 @@ function openCoCompareHistory(mk,f,xA,xB){
   CH["drillChart"]=new Chart(cnv,{type:"line",data:{labels:qwD.map(function(q){return q.replace(" 20","'");}),datasets:[dsA,dsB]},options:Object.assign({},CD,{scales:sc(f),plugins:Object.assign({},CD.plugins,{legend:{display:false},tooltip:Object.assign({},CD.plugins.tooltip,{callbacks:{label:function(ctx){return " "+ctx.dataset.label+": "+fvTip(ctx.raw,f);}}})})})});
 }
 
+// ── Marketing Data: leave out a company (all of its numbers, or just one metric) when a submission was a mistake.
+// Saved for everyone with the other shared settings; only admin sign-ins can change it.
+var _MKT_EXCL_KEY="ace_mkt_excl";
+function _mktExclList(){try{var a=JSON.parse(localStorage.getItem(_MKT_EXCL_KEY)||"[]");return Array.isArray(a)?a:[];}catch(e){return [];}}
+function _mktExclHas(co,mk){return _mktExclList().some(function(x){return x&&x.co===co&&(x.mk==="*"||x.mk===mk);});}
+function _mktExclSave(list){
+  try{localStorage.setItem(_MKT_EXCL_KEY,JSON.stringify(list));}catch(e){}
+  var done=function(ok){var st=document.getElementById("mktExclStatus");if(!st)return;
+    if(ok){st.style.color="var(--g6)";st.textContent="Saved for everyone.";}
+    else{st.style.color="var(--re)";st.textContent="Not saved for everyone: "+(window._aceLastPushReason||"the website did not accept it")+". It is kept here and will be sent again the next time you sign in as admin.";}};
+  Promise.resolve(typeof _acePushShared==="function"?_acePushShared(true):false).then(done,function(){done(false);});
+}
+function mktExcludeAdd(co,mk){
+  if(window.ACE_ADMIN!==true||!co)return;
+  var list=_mktExclList().filter(function(x){return !(x.co===co&&x.mk===mk);});
+  if(mk==="*")list=list.filter(function(x){return x.co!==co;});   // a whole-company exclusion replaces its single-metric ones
+  else if(_mktExclHas(co,"*"))return;
+  list.push({co:co,mk:mk});
+  _mktExclSave(list);renderNetMarketing();
+}
+function mktExcludeRemove(co,mk){
+  if(window.ACE_ADMIN!==true)return;
+  _mktExclSave(_mktExclList().filter(function(x){return !(x.co===co&&x.mk===mk);}));renderNetMarketing();
+}
 function renderNetMarketing(){
   var overlay=document.getElementById('net-marketing');if(!overlay)return;
   overlay.classList.remove('hidden');overlay.innerHTML='';
   var wrap=overlay;
   // The top range slider's end quarter sets "latest" for everything on this page, so moving the slider moves these numbers too.
   var _rngEnd=(S.qEnd!=null)?Math.min(S.qEnd,QQ.length-1):QQ.length-1;
-  function getLatestVal(met,mk,co){return _getLatestValAt(met,mk,co,_rngEnd);}
+  function getLatestVal(met,mk,co){return _mktExclHas(co,mk)?null:_getLatestValAt(met,mk,co,_rngEnd);}
 
   if(!S.mktBandIdx)S.mktBandIdx=0;
   if(!S.mktCenterMode)S.mktCenterMode='median';
@@ -13178,7 +13217,7 @@ function renderNetMarketing(){
   cardHdr.innerHTML=
     '<div>'+
       '<div style="font-size:16px;font-weight:800;color:var(--tx)">'+band.l+' Annual Revenue</div>'+
-      '<div style="font-size:10.5px;color:var(--tx3);margin-top:2px">ACE Network · Trailing 12 months · as of '+QQ[_rngEnd]+' · '+bandCos.length+' companies reporting</div>'+
+      '<div style="font-size:10.5px;color:var(--tx3);margin-top:2px">ACE Network · Trailing 12 months · as of '+QQ[Math.min(_rngEnd,lastDataQIdx('__NETWORK__'))]+' · '+bandCos.length+' companies reporting</div>'+
     '</div>'+
     '<div style="display:flex;gap:6px">'+
       '<span style="padding:4px 9px;border-radius:20px;font-size:9px;font-weight:800;background:rgba(7,126,63,.12);color:var(--g6);text-transform:uppercase;letter-spacing:.04em">Top 25%</span>'+
@@ -13450,7 +13489,9 @@ function renderNetMarketing(){
               '<div style="position:absolute;left:'+cDot+'%;transform:translateX(-50%);width:12px;height:12px;top:-1px;background:'+dotColor+';border-radius:50%;border:2.5px solid var(--surf);box-shadow:0 1px 4px rgba(0,0,0,.22)"></div>'+
             '</div>'+
           '</div>'+
-          '<div style="text-align:right;font-family:Arial,sans-serif;font-size:12px;font-weight:800;color:var(--tx)">'+(dm.f==='$'?fvFull(e.val,dm.f):fv(e.val,dm.f))+'</div>';
+          '<div style="text-align:right;font-family:Arial,sans-serif;font-size:12px;font-weight:800;color:var(--tx)">'+(dm.f==='$'?fvFull(e.val,dm.f):fv(e.val,dm.f))+
+            (window.ACE_ADMIN===true?' <button type="button" class="mktx" title="Leave this company\'s '+dm.l+' out of the marketing data (wrong submission)" style="margin-left:6px;padding:1px 6px;font-size:10px;border:1px solid var(--bd);border-radius:5px;background:transparent;color:var(--tx3);cursor:pointer">&#x2715;</button>':'')+'</div>';
+        (function(co,mk){var xb=eRow.querySelector('.mktx');if(xb)xb.onclick=function(ev){ev.stopPropagation();mktExcludeAdd(co,mk);};})(e.co,dm.k);
         drillCard.appendChild(eRow);
       });
     }
@@ -13507,6 +13548,13 @@ function renderNetMarketing(){
     grpLbl.textContent='ACE '+e.group;
     nameBlock.appendChild(nm);nameBlock.appendChild(grpLbl);
     topRow.appendChild(badge);topRow.appendChild(nameBlock);
+    if(window.ACE_ADMIN===true){
+      var xBtn=document.createElement('button');xBtn.type='button';xBtn.innerHTML='&#x2715;';
+      xBtn.title='Leave this company out of all of the marketing data (wrong submission)';
+      xBtn.style.cssText='flex-shrink:0;padding:1px 6px;font-size:10px;border:1px solid var(--bd);border-radius:5px;background:transparent;color:var(--tx3);cursor:pointer;height:20px';
+      xBtn.onclick=(function(co){return function(ev){ev.stopPropagation();mktExcludeAdd(co,'*');};})(e.company);
+      topRow.appendChild(xBtn);
+    }
     card.appendChild(topRow);
 
     // Revenue bar vs band max
@@ -13614,6 +13662,7 @@ function renderNetMarketing(){
   // Compute improvements
   var growthData=[];
   bandCos.forEach(function(e){
+    if(_mktExclHas(e.company,gm.k))return;
     var compQs=QQ.filter(function(q){
       return QQ.indexOf(q)<=_rngEnd&&e.metrics&&e.metrics[gm.k]&&e.metrics[gm.k][q]&&
              e.metrics[gm.k][q].companies&&e.metrics[gm.k][q].companies[e.company]!=null&&
@@ -13718,6 +13767,45 @@ function renderNetMarketing(){
   wrap.appendChild(growthSection);
 
   wrap.appendChild(coGrid);
+
+  // ── Left out of the marketing data ────────────────────────────────────────
+  var exList=_mktExclList(),isAdm=window.ACE_ADMIN===true;
+  var xCard=document.createElement('div');xCard.className='card';xCard.style.cssText='padding:14px 18px;margin-top:24px';
+  var xh='<div class="stitle sn" style="margin:0 0 4px">Left out of the marketing data</div>'+
+    '<div style="font-size:11px;color:var(--tx3);margin-bottom:10px">Use this when a company mis-submitted. It is removed from the ranges, benchmarks, drill-downs and growth ranking on this page (not from the company\'s own dashboard).</div>';
+  if(!exList.length)xh+='<div style="font-size:11px;color:var(--tx4);margin-bottom:8px">Nothing is left out right now.</div>';
+  else xh+='<div id="mktExclRows" style="display:flex;flex-direction:column;gap:6px;margin-bottom:10px"></div>';
+  xCard.innerHTML=xh;
+  if(exList.length){
+    var rowsEl=xCard.querySelector('#mktExclRows');
+    exList.forEach(function(x){
+      var m=mktMetrics.filter(function(mm){return mm.k===x.mk;})[0];
+      var r=document.createElement('div');r.style.cssText='display:flex;align-items:center;gap:10px;font-size:12px;color:var(--tx2)';
+      var t=document.createElement('span');t.style.cssText='flex:1;min-width:0';
+      t.innerHTML='<strong></strong> <span style="color:var(--tx3)"></span>';
+      t.firstChild.textContent=x.co;t.lastChild.textContent=x.mk==='*'?'· all metrics':'· '+(m?m.l:x.mk)+' only';
+      r.appendChild(t);
+      if(isAdm){var b=document.createElement('button');b.type='button';b.textContent='Put back';
+        b.style.cssText='padding:3px 10px;font-size:11px;border:1px solid var(--bd);border-radius:6px;background:var(--surf2);color:var(--tx2);cursor:pointer;font-family:inherit';
+        b.onclick=(function(c,k){return function(){mktExcludeRemove(c,k);};})(x.co,x.mk);r.appendChild(b);}
+      rowsEl.appendChild(r);
+    });
+  }
+  if(isAdm){
+    var form=document.createElement('div');form.style.cssText='display:flex;flex-wrap:wrap;align-items:center;gap:8px';
+    var selSty='padding:6px 8px;border:1px solid var(--bd);border-radius:6px;background:var(--surf2);font-family:inherit;font-size:12px;color:var(--tx);max-width:260px';
+    var coSel=document.createElement('select');coSel.style.cssText=selSty;
+    var seenX={};all.slice().sort(function(a,b){return a.company.localeCompare(b.company);}).forEach(function(e){if(seenX[e.company])return;seenX[e.company]=1;var o=document.createElement('option');o.value=e.company;o.textContent=e.company+' ('+e.group+')';coSel.appendChild(o);});
+    var mkSel=document.createElement('select');mkSel.style.cssText=selSty;
+    var o0=document.createElement('option');o0.value='*';o0.textContent='All metrics';mkSel.appendChild(o0);
+    mktMetrics.forEach(function(mm){var o=document.createElement('option');o.value=mm.k;o.textContent=mm.l+' only';mkSel.appendChild(o);});
+    var go=document.createElement('button');go.type='button';go.textContent='Leave out';
+    go.style.cssText='padding:7px 16px;background:var(--n5);color:#fff;border:none;border-radius:6px;font-size:12px;font-weight:600;cursor:pointer;font-family:inherit';
+    go.onclick=function(){mktExcludeAdd(coSel.value,mkSel.value);};
+    form.appendChild(coSel);form.appendChild(mkSel);form.appendChild(go);xCard.appendChild(form);
+    var st=document.createElement('div');st.id='mktExclStatus';st.style.cssText='font-size:11px;font-weight:600;margin-top:8px';xCard.appendChild(st);
+  }else if(!exList.length){xCard.style.display='none';}
+  wrap.appendChild(xCard);
 }
 
 function renderNetwork(){S.tab=S.tab||"overview";buildNetPills();renderCurrentNetTab();}
@@ -17655,7 +17743,7 @@ function _aceViewOnly(){
   var st=document.createElement("style");
   st.textContent='.ace-viewonly #liveSyncBtn,.ace-viewonly #liveSyncRefreshBtn,.ace-viewonly #liveSyncConnectFileBtn,'
     +'.ace-viewonly #ovAddToAllCard,.ace-viewonly #pdfUploadLbl,.ace-viewonly #pdfFileInput,.ace-viewonly #aiAddBtn,.ace-viewonly #trackAddWrap,'
-    +'.ace-viewonly #uploadModal,.ace-viewonly .pill-manage,.ace-viewonly [onclick^="openUpload"],.ace-viewonly [onclick^="removeSubLink"],.ace-viewonly [onclick^="moveSubLink"],'
+    +'.ace-viewonly #uploadModal,.ace-viewonly .pill-manage,.ace-viewonly [onclick^="openUpload"],.ace-viewonly [onclick^="removeSubLink"],.ace-viewonly [onclick^="moveSubLink"],.ace-viewonly .mktx,'
     +'.ace-viewonly [onclick^="removePdf"],.ace-viewonly [onclick^="removeUpload"],.ace-viewonly [onclick^="addSubLink"]{display:none!important;}';
   document.head.appendChild(st);
   function no(){try{_aceSharedToast("View-only sign-in — changes can only be made with an admin password.",true);}catch(e){}}
@@ -17924,7 +18012,7 @@ function _qotqRepair(q){
 // Admin settings that used to live only in the browser that made them. They're shared
 // with everyone through the website (and restored into each browser's storage on load).
 var _ACE_SHARED_LS=["ace_submission_links","ace_contact_emails","ace_locs","ace_metric_excl","ace_metric_excl_q",
-  "ace_manual_subs","ace_tab_prefs","ace_action_items","ace_present_hidden_metrics","ace_present_gpa_ok","ace_present_quarters_back","ace_present_order","ace_re_deadline"];
+  "ace_manual_subs","ace_tab_prefs","ace_action_items","ace_present_hidden_metrics","ace_present_gpa_ok","ace_present_quarters_back","ace_present_order","ace_re_deadline","ace_mkt_excl"];
 var _ACE_SHARED_LS_PREFIX=["ace_logo_"];
 function _aceIsSharedKey(k){return _ACE_SHARED_LS.indexOf(k)!==-1||_ACE_SHARED_LS_PREFIX.some(function(p){return k.indexOf(p)===0;});}
 function _aceCollectSettings(){
@@ -17978,7 +18066,7 @@ function _authNewer(shared,sharedAt){
 function _aceApplyShared(p){
   if(!p||!p.db||!p.db.groups)return false;
   if(p.db.qotq)p.db.qotq=_qotqRepair(p.db.qotq);
-  try{_aceStartLimitCut(p.db);}catch(e){}
+  try{_aceStartLimitCut(p.db);_aceCanonRawGroups(p.db);}catch(e){}
   DB=p.db;
   try{if(p.db.display_names)BASE_DB.display_names=p.db.display_names;}catch(e){}
   try{if(p.db.roster_removed)BASE_DB.roster_removed=p.db.roster_removed;}catch(e){}
