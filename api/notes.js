@@ -33,7 +33,21 @@ const ADMIN_HASHES = [
 ];
 const VIEWER_HASHES = ["0d10d6dff671fb0cdb94cdf1b6deec74fe3b214da1712853b131470dd9235875"];
 // Added by "Add Facilitator.command" (add_facilitator.py): [{name, h, groups:[...]}]
-const FACILITATORS = [/*FAC*/];
+const FACILITATORS = [/*FAC*/
+  {"name":"Barrett Chow","h":"5da0193ac0e3d54c5e7d28403dcf529a72e0c12bb8ddff0f9ebf7fa8815f30a6","groups":["Base","Perseverance","Premier","Prime"]},
+  {"name":"Chris Psenick","h":"27867454bf3b8ceeee9d55caa4826a3fe96cba2f99c29653cd634c9becbd956c","groups":["Accelerate","Executive","Mow-tivators","Prime","Tortolita"]},
+  {"name":"Finn Wallingford","h":"01d1de1681eb75725d5f70fa55f26417e5953943c7ecb3fb6bc270b976d0205c","groups":["*"]},
+  {"name":"Ian Hanemann","h":"2f6296a7ea7e3b53ce09b489573aa3507d3ad1e4697ef216e302d3c23be5a195","groups":["*"]},
+  {"name":"Jason New","h":"2f54886d0e0e028e2145ef20a19f222a62e26255d3c7f798b48cc741e09fe182","groups":["Elevate","Executive","Fusion","Ventures"]},
+  {"name":"Jennifer Murray","h":"393320a806b70583fe54c45e428859ba22de0da829a4847a0012fe41e134d1ca","groups":["Elevate"]},
+  {"name":"Jim Cali","h":"44310f2004a3e9a7e9cb06e63cb286633829359f039a7f62411b5caea2c75372","groups":["Collective","Excel","Premier","TBDs"]},
+  {"name":"Kevin Keim","h":"2f4d26b81e95e18d0c207df1ebc909ea2a43aec4b524ab88ac9cc3a21505fa2c","groups":["Accelerate","Collective","Perseverance"]},
+  {"name":"Michael Bosco","h":"39b681d4e2a7bdc84d3e0dba97547cedbcb308aa74e40c6b21711cd862e12c07","groups":["Base","MaVentura"]},
+  {"name":"Paul Myers","h":"0a4809843e0c5c9274bc087f07f01e9521c8a0d623576a72c7c157def00924f9","groups":["Mow-tivators"]},
+  {"name":"Steve Allie","h":"2f4d26b81e95e18d0c207df1ebc909ea2a43aec4b524ab88ac9cc3a21505fa2c","groups":[]},
+  {"name":"Tracy Wallingford","h":"e5236303ab6d2bc7784123a0a337fdb6bf5951460171dfb299f40b78a37213a9","groups":["Fusion"]},
+  {"name":"Vince Torchia","h":"4d978ede853477974cb9240f6d86053ff25bde44f95235b1547d4bc3d59c7132","groups":["*"]}
+];
 // Facilitators who were removed: they can't sign in, but their notes stay visible. ["Name", ...]
 const RETIRED = [/*RET*/];
 
@@ -47,13 +61,18 @@ function sha(pw) {
 function slug(s) { return String(s || "").toLowerCase().replace(/[^a-z0-9]+/g, ""); }
 
 // -> {id, name, role:"admin"|"fac"|"viewer", groups} or null
-function identify(pw) {
+// Facilitator username = first.last of their name ("Kevin Keim" -> kevin.keim); two people may share a code.
+const USER_ALIASES = { "chris.psencik": "chris.psenick" };
+function facUser(n) { return String(n || "").toLowerCase().replace(/[^a-z ]/g, "").trim().split(/\s+/).join("."); }
+function identify(pw, uname) {
   pw = String(pw || "").trim();
   if (!pw) return null;
   const h = sha(pw);
   const ai = ADMIN_HASHES.indexOf(h);
   if (ai !== -1) return { id: "admin" + ai, name: "ACE admin", role: "admin", groups: null };
-  const f = FACILITATORS.find((x) => x.h === h);
+  const fm = FACILITATORS.filter((x) => x.h === h);
+  let u = String(uname || "").toLowerCase().replace(/\s+/g, ""); u = USER_ALIASES[u] || u;
+  const f = fm.length > 1 ? fm.find((x) => facUser(x.name) === u) : fm[0];
   if (f) return { id: "fac-" + slug(f.name), name: f.name, role: "fac", groups: f.groups || [] };
   if (VIEWER_HASHES.indexOf(h) !== -1) return { id: "viewer", name: "Viewer", role: "viewer", groups: [] };
   return null;
@@ -64,6 +83,7 @@ function authorIds() {
 function canComment(who, group) {
   if (who.role === "admin") return true;
   if (who.role !== "fac") return false;
+  if (who.groups.indexOf("*") !== -1) return true; // an all-groups facilitator
   const g = slug(group);
   return who.groups.some((x) => slug(x) === g);
 }
@@ -212,7 +232,7 @@ function blobStore(auth) {
 function cors(res) {
   res.setHeader("Access-Control-Allow-Origin", "*");
   res.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
-  res.setHeader("Access-Control-Allow-Headers", "content-type, x-ace-user");
+  res.setHeader("Access-Control-Allow-Headers", "content-type, x-ace-user, x-ace-name");
   res.setHeader("Cache-Control", "no-store");
 }
 function send(res, code, obj) {
@@ -238,7 +258,7 @@ function meOf(who) { return { id: who.id, name: who.name, role: who.role, groups
 async function handle(req, res, store) {
   cors(res);
   if (req.method === "OPTIONS") { res.statusCode = 204; return res.end(); }
-  const who = identify(req.headers["x-ace-user"]);
+  const who = identify(req.headers["x-ace-user"], req.headers["x-ace-name"]);
   if (!who) return send(res, 401, { error: "sign in as an ACE admin or facilitator" });
   if (req.method === "GET") return send(res, 200, { me: meOf(who), notes: await listNotes(store, who) });
   if (req.method === "POST") {

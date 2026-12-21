@@ -919,7 +919,7 @@ body.mobile-lock #tabs{display:none;}
 #expToast{position:fixed;bottom:24px;right:24px;background:var(--g7);color:#fff;padding:12px 18px;border-radius:10px;font-size:12px;font-weight:600;z-index:9999;opacity:0;transform:translateY(8px);transition:all .25s;pointer-events:none;}#expToast.show{opacity:1;transform:translateY(0);}
 .net-hero-card{background:var(--surf2);border:1px solid var(--bd);border-radius:12px;padding:18px 16px;text-align:center;}.net-hero-v{font-size:26px;font-weight:800;font-family:Arial,sans-serif;}.net-hero-l{font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.07em;color:var(--tx3);margin-top:5px;}.net-hero-s{font-size:10px;color:var(--tx3);margin-top:3px;}.net-top-card{background:var(--surf);border:1px solid var(--bd);border-radius:12px;overflow:hidden;}.net-top-head{padding:13px 16px;border-bottom:1px solid var(--bd);background:var(--surf2);}.net-top-title{font-size:11px;font-weight:700;text-transform:uppercase;color:var(--tx3);}.net-row{display:flex;align-items:center;gap:8px;padding:8px 14px;border-bottom:1px solid var(--bd2);cursor:pointer;transition:background .1s;}.net-row:last-child{border-bottom:none;}.net-row:hover{background:var(--surf2);}.net-rank{width:22px;font-size:11px;font-weight:700;color:var(--tx3);flex-shrink:0;text-align:right;}.net-co{flex:1;font-size:12px;font-weight:600;color:var(--tx2);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}.net-grp{font-size:9px;font-weight:400;color:var(--tx4);margin-left:4px;}.net-val{font-family:Arial,sans-serif;font-size:12px;font-weight:700;flex-shrink:0;}.net-bar-wrap{width:60px;height:6px;background:var(--surf3);border-radius:3px;overflow:hidden;flex-shrink:0;}.net-bar{height:100%;border-radius:3px;}.grp-row{display:flex;align-items:center;gap:8px;padding:7px 0;border-bottom:1px solid var(--bd2);cursor:pointer;transition:background .1s;}.grp-row:last-child{border-bottom:none;}.grp-row:hover{background:var(--surf2);border-radius:6px;padding-left:4px;}.grp-lbl{width:110px;font-size:11px;font-weight:600;color:var(--tx2);flex-shrink:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}.grp-track{flex:1;height:8px;background:var(--surf3);border-radius:4px;overflow:hidden;}.grp-fill{height:100%;border-radius:4px;}.grp-val{width:56px;text-align:right;font-family:Arial,sans-serif;font-size:11px;font-weight:700;flex-shrink:0;}
 
-.net-mode #facNotesCard{display:none!important;}
+.net-mode #t-overview > #facNotesCard,.net-mode #t-perfinsights > #facNotesCard{display:none!important;}
 .net-mode #coh{display:none!important;}
 .net-mode #pills{display:none!important;}
 [data-t="timemachine"]{display:none!important;}
@@ -1026,6 +1026,7 @@ button.tab[data-userhide]{display:none!important;}
     <div style="font-size:22px;font-weight:800;color:var(--n7,#1a1a3d);margin-bottom:6px;">ACE Peer Group</div>
     <div style="font-size:13px;color:var(--tx3,#667);margin-bottom:22px;">Enter your company name to view your dashboard, or type <strong>ACE</strong> for full access.</div>
     <select id="loginGroupSel" style="display:none;width:100%;box-sizing:border-box;padding:12px 14px;border:1.5px solid var(--bd2,#ccc);border-radius:9px;font-size:14px;outline:none;font-family:inherit;margin-bottom:10px;background:var(--surf,#fff);color:var(--tx,#222);"></select>
+    <input id="loginGateUser" type="text" placeholder="Username" autocomplete="username" autocapitalize="off" autocorrect="off" spellcheck="false" style="display:none;width:100%;box-sizing:border-box;padding:12px 14px;border:1.5px solid var(--bd2,#ccc);border-radius:9px;font-size:14px;outline:none;font-family:inherit;margin-bottom:10px;">
     <input id="loginGateInput" type="text" placeholder="Company name or ACE" autocomplete="off" style="width:100%;box-sizing:border-box;padding:12px 14px;border:1.5px solid var(--bd2,#ccc);border-radius:9px;font-size:14px;outline:none;font-family:inherit;margin-bottom:10px;">
     <div id="loginGateError" style="display:none;color:var(--re,#c0392b);font-size:12px;font-weight:600;margin-bottom:10px;"></div>
     <button id="loginGateBtn" type="button" style="width:100%;padding:12px;border:none;border-radius:9px;background:var(--n6,#272262);color:#fff;font-size:14px;font-weight:700;cursor:pointer;font-family:inherit;">Continue</button>
@@ -2252,11 +2253,30 @@ function _adminHash(pw){return _sha256Hex("ace-admin|"+String(pw||"").replace(/^
 // They can VIEW everything (like the shared view-only sign-in) but can only write notes on
 // their own groups. Kept as hashes, same as the admins. Add people with
 // "Add Facilitator.command" (add_facilitator.py), which also updates api/notes.js.
-var _ACE_FACILITATORS=[/*FAC*/];
-function _facByHash(h){return _ACE_FACILITATORS.filter(function(f){return f.h===h;})[0]||null;}
+var _ACE_FACILITATORS=[/*FAC*/
+  {"name":"Barrett Chow","h":"5da0193ac0e3d54c5e7d28403dcf529a72e0c12bb8ddff0f9ebf7fa8815f30a6","groups":["Base","Perseverance","Premier","Prime"]},
+  {"name":"Chris Psenick","h":"27867454bf3b8ceeee9d55caa4826a3fe96cba2f99c29653cd634c9becbd956c","groups":["Accelerate","Executive","Mow-tivators","Prime","Tortolita"]},
+  {"name":"Finn Wallingford","h":"01d1de1681eb75725d5f70fa55f26417e5953943c7ecb3fb6bc270b976d0205c","groups":["*"]},
+  {"name":"Ian Hanemann","h":"2f6296a7ea7e3b53ce09b489573aa3507d3ad1e4697ef216e302d3c23be5a195","groups":["*"]},
+  {"name":"Jason New","h":"2f54886d0e0e028e2145ef20a19f222a62e26255d3c7f798b48cc741e09fe182","groups":["Elevate","Executive","Fusion","Ventures"]},
+  {"name":"Jennifer Murray","h":"393320a806b70583fe54c45e428859ba22de0da829a4847a0012fe41e134d1ca","groups":["Elevate"]},
+  {"name":"Jim Cali","h":"44310f2004a3e9a7e9cb06e63cb286633829359f039a7f62411b5caea2c75372","groups":["Collective","Excel","Premier","TBDs"]},
+  {"name":"Kevin Keim","h":"2f4d26b81e95e18d0c207df1ebc909ea2a43aec4b524ab88ac9cc3a21505fa2c","groups":["Accelerate","Collective","Perseverance"]},
+  {"name":"Michael Bosco","h":"39b681d4e2a7bdc84d3e0dba97547cedbcb308aa74e40c6b21711cd862e12c07","groups":["Base","MaVentura"]},
+  {"name":"Paul Myers","h":"0a4809843e0c5c9274bc087f07f01e9521c8a0d623576a72c7c157def00924f9","groups":["Mow-tivators"]},
+  {"name":"Steve Allie","h":"2f4d26b81e95e18d0c207df1ebc909ea2a43aec4b524ab88ac9cc3a21505fa2c","groups":[]},
+  {"name":"Tracy Wallingford","h":"e5236303ab6d2bc7784123a0a337fdb6bf5951460171dfb299f40b78a37213a9","groups":["Fusion"]},
+  {"name":"Vince Torchia","h":"4d978ede853477974cb9240f6d86053ff25bde44f95235b1547d4bc3d59c7132","groups":["*"]}
+];
+// Two people may share a code: the username then decides which one it is.
+function _facByHash(h,u){var m=_ACE_FACILITATORS.filter(function(f){return f.h===h;});if(m.length>1&&u){var k=m.filter(function(f){return _facUserOk(f.name,u);})[0];if(k)return k;}return m[0]||null;}
 // Marketing sign-in ("MRKT"): read-only, and the page only ever shows the Marketing Data tab on the Overall view.
 var _ACE_MKT_HASHES=["0707a39b97b32e27ddc7e5b77b8151648a0807078f5994af8d8ae150031cf4da"];
 function _isMktHash(h){return _ACE_MKT_HASHES.indexOf(h)!==-1;}
+// Facilitator username: first.last of their name, any capitalisation ("Kevin Keim" -> kevin.keim).
+var _FAC_USER_ALIASES={"chris.psencik":"chris.psenick"};
+function _facUserName(n){return String(n||"").toLowerCase().replace(/[^a-z ]/g,"").trim().split(/\s+/).join(".");}
+function _facUserOk(name,u){u=String(u||"").toLowerCase().replace(/\s+/g,"");if(!u)return false;u=_FAC_USER_ALIASES[u]||u;return u===_facUserName(name);}
 function _isViewerHash(h){return _ACE_VIEWER_HASHES.indexOf(h)!==-1||!!_facByHash(h)||_isMktHash(h);}
 var _ACE_NOTES_PW_KEY="acegate_notes";   // facilitator/admin password, sent to /api/notes only
 var _ACE_ADMIN_PW_KEY="acegate_admin";   // this tab's admin sign-in, for saving updates to the website
@@ -2270,13 +2290,13 @@ function _inGroup(co,grp){
   var gd=DB.groups&&DB.groups[grp];if(!gd)return false;
   return (gd.companies||[]).some(function(c){return c===co||String(c).toLowerCase()===String(co).toLowerCase()||_coNameMatches(c,co);});
 }
-function _authWho(pw,preferCo,grp){
+function _authWho(pw,preferCo,grp,user){
   if(!ACE_AUTH)return null;
   pw=String(pw||"").replace(/^\s+|\s+$/g,"");if(!pw)return null;
   var ah=_adminHash(pw);if(_ACE_ADMIN_HASHES.indexOf(ah)!==-1)return {who:"ACE",h:ah,admin:true};
   if(_ACE_VIEWER_HASHES.indexOf(ah)!==-1)return {who:"ACE",h:ah,viewer:true};
   if(_isMktHash(ah))return {who:"ACE",h:ah,viewer:true,mkt:true};
-  var _fc=_facByHash(ah);if(_fc)return {who:"ACE",h:ah,viewer:true,fac:_fc.name};
+  var _fc=_facByHash(ah,user);if(_fc)return {who:"ACE",h:ah,viewer:true,fac:_fc.name};
   var h=_authHash(pw);
   if((ACE_AUTH.master||[]).indexOf(h)!==-1)return {who:"ACE",h:h};
   var hits=(ACE_AUTH.companies||[]).filter(function(x){return x.h===h;});
@@ -5307,7 +5327,7 @@ function init(){
     if(e.key==="Escape"){var panel=document.getElementById("tab-manager-panel");if(panel&&panel.classList.contains("open"))closeTabManager();}
   });
 }
-function buildCSel(){const s=document.getElementById("cSel");if(!s)return;s.innerHTML="";const lbl=document.getElementById("cSelLbl");if(S.group==="__NETWORK__"){if(lbl)lbl.textContent="Group";const oAll=document.createElement("option");oAll.value="__ALL__";oAll.textContent="All Groups";s.appendChild(oAll);var facGrps=(typeof FAC_GROUPS!=="undefined"&&FAC_GROUPS&&FAC_GROUPS.length)?FAC_GROUPS:null;sortGroupsPinnedLast(facGrps||Object.keys(DB.groups)).forEach(function(g){const o=document.createElement("option");o.value=g;o.textContent="ACE "+g;s.appendChild(o);});s.value=S.netGroup||"__ALL__";}else{if(lbl)lbl.textContent="Company";getCos().forEach(function(co){const o=document.createElement("option");o.value=co;o.textContent=coDisp(co);s.appendChild(o);});s.value=S.company;}}
+function buildCSel(){const s=document.getElementById("cSel");if(!s)return;s.innerHTML="";const lbl=document.getElementById("cSelLbl");if(S.group==="__NETWORK__"){if(lbl)lbl.textContent="Group";const oAll=document.createElement("option");oAll.value="__ALL__";oAll.textContent=(window.ACE_FACILITATOR&&typeof FAC_GROUPS!=="undefined"&&FAC_GROUPS&&FAC_GROUPS.length)?"All My Groups":"All Groups";s.appendChild(oAll);var facGrps=(!window.ACE_FACILITATOR&&typeof FAC_GROUPS!=="undefined"&&FAC_GROUPS&&FAC_GROUPS.length)?FAC_GROUPS:null;sortGroupsPinnedLast(facGrps||Object.keys(DB.groups)).forEach(function(g){const o=document.createElement("option");o.value=g;o.textContent="ACE "+g;s.appendChild(o);});s.value=S.netGroup||"__ALL__";}else{if(lbl)lbl.textContent="Company";getCos().forEach(function(co){const o=document.createElement("option");o.value=co;o.textContent=coDisp(co);s.appendChild(o);});s.value=S.company;}}
 
 
 function renderOwnerEco(){
@@ -5789,7 +5809,7 @@ function render(){try{_aceStartLimitCut(DB);_aceCanonRawGroups(DB);}catch(e){}ap
 function renderTab(){
   applyMetricExclusions();
   if(S.tab==="overview"){renderOverview();try{_renderFacNotes();}catch(e){console.error("notes",e);}}
-  else if(S.tab==="perfinsights")renderPerfInsights();
+  else if(S.tab==="perfinsights"){renderPerfInsights();try{_renderFacNotes();}catch(e){console.error("notes",e);}}
   else if(S.tab==="operations")renderOperations();
   else if(S.tab==="benchmarks")renderBenchmarks();
   else if(S.tab==="trends")renderTrends();
@@ -10461,9 +10481,11 @@ function jumpToGroup(group){
   render();window.scrollTo({top:0,behavior:"smooth"});
 }
 function jumpToCompany(group,company){
-  S.group=group;S.company=company;S.tab="overview";
+  S.group=group;S.company=company;S.tab="overview";S.noteScope="co";
   document.body.classList.remove("net-mode");
   var gs=document.getElementById("gSel"),cs=document.getElementById("cSel");
+  // A facilitator's left dropdown lists only their groups: show a searched company's group too, for this visit.
+  if(gs&&!Array.prototype.some.call(gs.options,function(o){return o.value===group;})){var _o=document.createElement("option");_o.value=group;_o.textContent="ACE "+group;gs.appendChild(_o);}
   if(gs)gs.value=group;buildCSel();if(cs)cs.value=company;
   document.querySelectorAll("[id^=t-]").forEach(function(t){t.classList.add("hidden");});
   document.getElementById("t-overview").classList.remove("hidden");
@@ -10480,8 +10502,8 @@ function buildNetPills(){
     btn.onclick=function(){S.netGroup=grp2;buildNetPills();renderCurrentNetTab();};
     pn.appendChild(btn);
   }
-  mk("All Groups","__ALL__");
   var facGrps=(typeof FAC_GROUPS!=="undefined"&&FAC_GROUPS&&FAC_GROUPS.length)?FAC_GROUPS:null;
+  mk(window.ACE_FACILITATOR&&facGrps?"All My Groups":"All Groups","__ALL__");
   sortGroupsPinnedLast(facGrps||Object.keys(DB.groups)).forEach(function(g){mk("ACE "+g,g);});
 }
 function renderCurrentNetTab(){
@@ -10526,6 +10548,7 @@ function renderCurrentNetTab(){
   else if(t=="actionitems")renderActionItems();
   else if(t=="map"){console.log("renderCurrentNetTab: calling renderMap");renderMap();}
   else{console.log("renderCurrentNetTab: no match for t=",t);renderNetOverview();}
+  try{_renderFacNotes();}catch(e){console.error("notes",e);}
 }
 function openNetDrill(mk){
   var meta=getMeta(mk);if(!meta)return;
@@ -11094,7 +11117,7 @@ function renderNetOverview(){
       +'</span>';
   };
   if(isFac){
-    var allGrpsWithData=Object.values(DB.groups).filter(function(g){
+    var allGrpsWithData=FAC_GROUPS.map(function(gk){return DB.groups[gk];}).filter(function(g){if(!g)return false;
       var ts=g.metrics["Total Sales"];
       return ts&&ts[CQ]&&Object.values(ts[CQ].companies||{}).some(function(v){return v!=null;});
     }).length;
@@ -17799,7 +17822,7 @@ async function _notesCall(method,body){
   if(!base)throw new Error("Notes are stored on the website. Open the dashboard from the website to read or write them.");
   var pw=_notesPw();
   if(!pw)throw new Error("Sign out and sign in again with your own password to use notes.");
-  var r=await fetch(base+"/api/notes",{method:method,cache:"no-store",headers:Object.assign({"x-ace-user":pw},body?{"content-type":"application/json"}:{}),body:body?JSON.stringify(body):undefined});
+  var r=await fetch(base+"/api/notes",{method:method,cache:"no-store",headers:Object.assign({"x-ace-user":pw,"x-ace-name":(function(){try{return (JSON.parse(sessionStorage.getItem(_AUTH_SESSION_KEY)||"null")||{}).u||"";}catch(e){return "";}})()},body?{"content-type":"application/json"}:{}),body:body?JSON.stringify(body):undefined});
   var j={};try{j=await r.json();}catch(e){}
   if(!r.ok)throw new Error(j.error||("The notes service answered "+r.status+(r.status===404?" (api/notes.js isn't on the website yet)":"")));
   return j;
@@ -17816,19 +17839,30 @@ function _noteEsc(t){return String(t==null?"":t).replace(/[&<>"]/g,function(c){r
 function _noteCanWrite(group){
   if(window.ACE_ADMIN)return true;
   var f=window.ACE_FACILITATOR;if(!f)return false;
+  if((f.groups||[]).indexOf("*")!==-1)return true;   // all-groups facilitator
   var nk2=function(x){return String(x||"").toLowerCase().replace(/[^a-z0-9]/g,"");};
   return (f.groups||[]).some(function(g){return nk2(g)===nk2(group);});
 }
 function _noteKey(){return S.company==="__ALL__"?"*":S.company;}
 function _renderFacNotes(){
-  var host=document.getElementById("t-overview");
   var old=document.getElementById("facNotesCard");if(old)old.remove();
-  if(!host||!_notesAllowed()||S.group==="__NETWORK__")return;
+  if(!_notesAllowed()||(S.tab!=="overview"&&S.tab!=="perfinsights"))return;
+  var net=S.group==="__NETWORK__";
+  // On the Overall view notes need one group picked (the group buttons / dropdown): they are that group's notes.
+  if(net&&(!S.netGroup||S.netGroup==="__ALL__"))return;
+  var host=document.getElementById((net?"net-":"t-")+S.tab);
+  if(!host)return;
   var card=document.createElement("div");card.id="facNotesCard";card.className="card";card.style.cssText="margin-top:22px;padding:16px 18px";
   host.appendChild(card);
-  var key=_noteKey(),grp=S.group;
+  var grp=net?S.netGroup:S.group,key;
+  function curKey(){return net?"*":(S.noteScope==="grp"?"*":_noteKey());}
   function draw(){
+    key=curKey();
     var h='<div style="display:flex;align-items:baseline;gap:10px;margin-bottom:10px"><div class="ct" style="margin:0">Facilitator notes</div><span style="font-size:10px;color:var(--tx4)">'+(key==="*"?"ACE "+_noteEsc(grp)+" (whole group)":_noteEsc(coDisp?coDisp(S.company):S.company)+" · ACE "+_noteEsc(grp))+' · visible to ACE staff only, never to companies</span></div>';
+    if(!net&&S.company!=="__ALL__"){
+      var _on='background:var(--n5)18;color:var(--n5);border-color:var(--n5);';
+      h+='<div style="display:flex;gap:6px;margin-bottom:10px"><button class="pill" id="fnScopeCo" style="cursor:pointer;'+(S.noteScope==="grp"?"":_on)+'">This company</button><button class="pill" id="fnScopeGrp" style="cursor:pointer;'+(S.noteScope==="grp"?_on:"")+'">Whole group (ACE '+_noteEsc(grp)+')</button></div>';
+    }
     if(_facNotes.err){h+='<div style="font-size:12px;color:var(--re);padding:6px 0">'+_noteEsc(_facNotes.err)+'</div>';card.innerHTML=h;return;}
     if(!_facNotes.list){h+='<div style="font-size:12px;color:var(--tx3);padding:6px 0">Loading notes…</div>';card.innerHTML=h;return;}
     var mine=_facNotes.list.filter(function(n){return n.group===grp&&n.company===key;});
@@ -17848,6 +17882,9 @@ function _renderFacNotes(){
         +'<div class="fnote-body" style="font-size:13px;color:var(--tx1);white-space:pre-wrap;word-break:break-word">'+_noteEsc(n.text)+'</div></div>';
     });
     card.innerHTML=h;
+    var _sc1=document.getElementById("fnScopeCo"),_sc2=document.getElementById("fnScopeGrp");
+    if(_sc1)_sc1.onclick=function(){S.noteScope="co";draw();};
+    if(_sc2)_sc2.onclick=function(){S.noteScope="grp";draw();};
     var msg=function(t,bad){var m=document.getElementById("facNoteMsg");if(m){m.textContent=t;m.style.color=bad?"var(--re)":"var(--tx3)";}};
     var add=document.getElementById("facNoteAdd");
     if(add)add.onclick=async function(){
@@ -17897,8 +17934,13 @@ function _authCompanyFor(who,grp){
 }
 function _authEnter(who,grp){
   var gate=document.getElementById('loginGate');
-  var _vw=false,_ss2=null;try{var _ss=JSON.parse(sessionStorage.getItem(_AUTH_SESSION_KEY)||"null");_ss2=_ss;_vw=!!(_ss&&_isViewerHash(_ss.h));window.ACE_FACILITATOR=(who==="ACE"&&_ss&&_facByHash(_ss.h))||null;}catch(e){}
+  var _vw=false,_ss2=null;try{var _ss=JSON.parse(sessionStorage.getItem(_AUTH_SESSION_KEY)||"null");_ss2=_ss;_vw=!!(_ss&&_isViewerHash(_ss.h));window.ACE_FACILITATOR=(who==="ACE"&&_ss&&_facByHash(_ss.h,_ss.u))||null;}catch(e){}
   window.ACE_VIEWER=(who==="ACE")&&_vw;
+  // A signed-in facilitator gets the same scoped Overall view as a facilitator export (their groups' totals,
+  // submissions and averages) while the group menus and company search still list every group.
+  if(window.ACE_FACILITATOR&&window.ACE_FACILITATOR.groups&&window.ACE_FACILITATOR.groups.length&&window.ACE_FACILITATOR.groups.indexOf("*")===-1){
+    window.FAC_GROUPS=window.ACE_FACILITATOR.groups.filter(function(g){return DB.groups[g];});
+  }
   window.ACE_ADMIN=(who==="ACE")&&!_vw;
   window.ACE_MKT=!!(_ss2&&_isMktHash(_ss2.h))&&who==="ACE";
   if(window.ACE_VIEWER)_aceViewOnly();
@@ -17908,6 +17950,8 @@ function _authEnter(who,grp){
     var t=document.getElementById("aceSharedToast");if(t){clearTimeout(t._h);t.style.maxWidth="440px";t._h=setTimeout(function(){t.remove();},20000);}
   },900);}
   if(who==="ACE"){if(gate)gate.style.display="none";if(grp&&DB.groups[grp])S.group=grp;init();_authLabelSignOut();if(window.ACE_MKT)_aceMarketingOnly();
+    // A facilitator's left group menu lists only their own groups (Overall stays first).
+    if(window.FAC_GROUPS&&window.ACE_FACILITATOR){try{rebuildGSel();buildCSel();}catch(e){console.error(e);}}
     try{if(window.ACE_ADMIN===true&&localStorage.getItem("acesync_pending")==="1")setTimeout(function(){_acePushShared(true);},2500);}catch(e){}
     return true;}
   var match=_authCompanyFor(who,grp);
@@ -17948,16 +17992,19 @@ function _showPasswordGate(coParam){
   var sel=document.getElementById('loginGroupSel');
   if(sel){
     var gs=sortGroupsPinnedLast(Object.keys(DB.groups||{}));
-    sel.innerHTML='<option value="">Select your ACE group…</option>'+gs.map(function(g){return '<option value="'+g.replace(/"/g,"&quot;")+'">ACE '+g.replace(/[<>]/g,"").replace(/&/g,"&amp;")+'</option>';}).join("")+'<option value="__ACE__">ACE Staff – all groups</option>';
+    sel.innerHTML='<option value="">Select your ACE group…</option>'+gs.map(function(g){return '<option value="'+g.replace(/"/g,"&quot;")+'">ACE '+g.replace(/[<>]/g,"").replace(/&/g,"&amp;")+'</option>';}).join("")+'<option value="__ACE__">ACE Staff</option>';
     sel.style.display="block";
     if(coParam){var lc=_findLoginCompany(coParam);if(lc&&lc.groups.length)sel.value=lc.groups[0];}
-    sel.onchange=function(){err.style.display="none";inp.focus();};
+    var usr=document.getElementById("loginGateUser");
+    sel.onchange=function(){err.style.display="none";if(usr){usr.style.display=sel.value==="__ACE__"?"block":"none";if(sel.value==="__ACE__")usr.focus();else inp.focus();}else inp.focus();};
   }
   if(msg)msg.innerHTML=coParam?'Select your group and enter the password for <strong>'+String(coParam).replace(/[<>&"]/g,"")+'</strong>.':'Select your ACE group, then enter your password.';
   inp.type="password";inp.placeholder="Password";inp.value="";inp.setAttribute("autocomplete","current-password");inp.setAttribute("autocapitalize","off");inp.setAttribute("autocorrect","off");inp.setAttribute("spellcheck","false");btn.textContent="Sign in";
   function attempt(){
     var grp=sel?sel.value:"";
-    var res=_authWho(inp.value||"",coParam,(grp&&grp!=="__ACE__")?grp:null);
+    var res=_authWho(inp.value||"",coParam,(grp&&grp!=="__ACE__")?grp:null,(document.getElementById("loginGateUser")||{}).value);
+    // Facilitators sign in as ACE Staff with a username (first.last, any capitalisation) and their password.
+    if(res&&res.fac&&!_facUserOk(res.fac,(document.getElementById("loginGateUser")||{}).value))res=null;
     // A COMPANY's password only works together with a group: pick the group first. ACE staff
     // passwords (admin / facilitator) don't need one.
     if(sel&&!grp&&!(res&&res.who==="ACE")){err.textContent="Select your ACE group first, then enter your password.";err.style.display="block";sel.focus();return;}
@@ -17967,7 +18014,7 @@ function _showPasswordGate(coParam){
     if(res&&res.who!=="ACE"&&grp&&grp!=="__ACE__"&&!_authCompanyFor(res.who,grp))res=null;
     if(!res){err.textContent="Incorrect password for this group. Check the group you picked and your password.";err.style.display="block";inp.select();return;}
     if(grp==="__ACE__")grp="";
-    try{sessionStorage.setItem(_AUTH_SESSION_KEY,JSON.stringify({who:res.who,h:res.h,g:grp}));}catch(e){}
+    try{sessionStorage.setItem(_AUTH_SESSION_KEY,JSON.stringify({who:res.who,h:res.h,g:grp,u:res.fac?String((document.getElementById("loginGateUser")||{}).value||"").toLowerCase().replace(/\s+/g,""):""}));}catch(e){}
     try{if(res.admin&&!res.viewer)sessionStorage.setItem(_ACE_ADMIN_PW_KEY,(inp.value||"").replace(/^\s+|\s+$/g,""));else sessionStorage.removeItem(_ACE_ADMIN_PW_KEY);}catch(e){}
     try{if(!res.mkt&&(res.fac||res.admin||res.viewer))sessionStorage.setItem(_ACE_NOTES_PW_KEY,(inp.value||"").replace(/^\s+|\s+$/g,""));else sessionStorage.removeItem(_ACE_NOTES_PW_KEY);}catch(e){}
     if(!_authEnter(res.who,grp)){
