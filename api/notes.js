@@ -33,6 +33,8 @@ const ADMIN_HASHES = [
   "9ad8a9ed06a37d5315a5a589f9348c0afdad2836ac7515fb92918e03be3ff8d5",
   "77153b369c20273a9f7c02d09cd2cc17149c5d8303c1f3343d69d2497739d111",
 ];
+// Whose password each admin hash is, so a note always carries the real person's name.
+const ADMIN_NAMES = { admin1: "Finn Wallingford", admin2: "Ian Hanemann", admin3: "Vince Torchia" };
 const VIEWER_HASHES = ["0d10d6dff671fb0cdb94cdf1b6deec74fe3b214da1712853b131470dd9235875"];
 // Added by "Add Facilitator.command" (add_facilitator.py): [{name, h, groups:[...]}]
 const FACILITATORS = [/*FAC*/
@@ -72,7 +74,7 @@ function identify(pw, uname) {
   if (!pw) return null;
   const h = sha(pw);
   const ai = ADMIN_HASHES.indexOf(h);
-  if (ai !== -1) return { id: "admin" + ai, name: "ACE admin", role: "admin", groups: null };
+  if (ai !== -1) return { id: "admin" + ai, name: ADMIN_NAMES["admin" + ai] || "ACE admin", role: "admin", groups: null };
   const fm = FACILITATORS.filter((x) => x.h === h);
   let u = String(uname || "").toLowerCase().replace(/\s+/g, ""); u = USER_ALIASES[u] || u;
   const f = fm.find((x) => facUser(x.name) === u); // the username must match the person, always
@@ -104,7 +106,7 @@ async function listNotes(store, who) {
   }
   const notes = all.filter((n) => !gone.has(n.id));
   notes.sort((a, b) => String(b.at).localeCompare(String(a.at)));
-  return notes.map((n) => Object.assign({}, n, { cohs: undefined }, {
+  return notes.map((n) => Object.assign({}, n, { cohs: undefined }, ADMIN_NAMES[n.by] ? { author: ADMIN_NAMES[n.by] } : {}, {
     mine: n.by === who.id,
     canEdit: n.by === who.id && who.role !== "viewer",
     canDelete: who.role === "admin" || (n.by === who.id && who.role !== "viewer"),
@@ -125,7 +127,7 @@ async function listCompanyMessages(store, coHash) {
   return all
     .filter((n) => n.vis === "company" && !gone.has(n.id) && Array.isArray(n.cohs) && n.cohs.indexOf(h) !== -1)
     .sort((a, b) => String(b.at).localeCompare(String(a.at)))
-    .map((n) => ({ id: n.id, author: n.author, text: n.text, at: n.at, edited: n.edited || null }));
+    .map((n) => ({ id: n.id, author: ADMIN_NAMES[n.by] || n.author, text: n.text, at: n.at, edited: n.edited || null }));
 }
 
 async function applyOp(store, who, body, now) {
@@ -152,6 +154,8 @@ async function applyOp(store, who, body, now) {
       group, company: company.slice(0, 200), text, by: who.id, author: who.name,
       at: new Date(now).toISOString(),
     };
+    const ref = String(body.ref || "").trim().slice(0, 200);   // a comment on a flag / tracker card, not a note
+    if (ref) note.ref = ref;
     if (vis) { note.vis = vis; note.cohs = cohs; }
     mine.notes.push(note);
     await store.write(who.id, mine);
@@ -285,6 +289,11 @@ function meOf(who) { return { id: who.id, name: who.name, role: who.role, groups
 async function handle(req, res, store) {
   cors(res);
   if (req.method === "OPTIONS") { res.statusCode = 204; return res.end(); }
+  // Numbers an admin has hidden from the averages: readable by every sign-in (so everyone sees the same averages).
+  if (req.method === "GET" && String(req.url || "").indexOf("cfg=1") !== -1) {
+    const c = (await store.read("config")) || {};
+    return send(res, 200, { excl: c.excl || {}, at: c.at || null });
+  }
   if (req.method === "GET" && !req.headers["x-ace-user"] && req.headers["x-ace-co"]) {
     return send(res, 200, { messages: await listCompanyMessages(store, req.headers["x-ace-co"]) });
   }
@@ -294,6 +303,23 @@ async function handle(req, res, store) {
   if (req.method === "POST") {
     let body;
     try { body = await readJson(req); } catch (e) { return send(res, e.code || 400, { error: e.message }); }
+    if (body && body.op === "setExcl") {
+      if (who.role !== "admin") return send(res, 403, { error: "only an ACE admin can change which numbers are left out of the averages" });
+      const clean = {};
+      let n = 0;
+      const src = body.excl && typeof body.excl === "object" ? body.excl : {};
+      for (const g of Object.keys(src).slice(0, 60)) {
+        const mm = src[g]; if (!mm || typeof mm !== "object") continue;
+        for (const mk of Object.keys(mm).slice(0, 60)) {
+          const list = (Array.isArray(mm[mk]) ? mm[mk] : []).map((x) => String(x).slice(0, 240)).slice(0, 2000);
+          n += list.length; if (n > 20000) return send(res, 400, { error: "too many entries" });
+          if (list.length) { (clean[String(g).slice(0, 100)] = clean[String(g).slice(0, 100)] || {})[String(mk).slice(0, 100)] = list; }
+        }
+      }
+      const at = new Date().toISOString();
+      await store.write("config", { excl: clean, at, by: who.name });
+      return send(res, 200, { ok: true, at });
+    }
     const out = await applyOp(store, who, body, Date.now());
     return send(res, out.code, out.error ? { error: out.error } : out);
   }

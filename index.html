@@ -1920,22 +1920,53 @@ let DB=(function(){
 var _EXCL_KEY='ace_metric_excl';
 function getExclusions(){try{return JSON.parse(localStorage.getItem(_EXCL_KEY)||'{}');}catch(e){return {};}}
 function saveExclusions(x){try{localStorage.setItem(_EXCL_KEY,JSON.stringify(x));if(DB&&DB.submission_counts&&DB.submission_counts.quarter)localStorage.setItem(_EXCL_KEY+'_q',DB.submission_counts.quarter);}catch(e){}}
-function isExcluded(grp,mk,co){var x=getExclusions();return !!(x[grp]&&x[grp][mk]&&x[grp][mk].indexOf(co)!==-1);}
-function toggleExclusion(grp,mk,co){
+// A hidden number is stored as "Company" (every quarter) or "Company@@Q3 2026" (just that quarter, e.g. an old one).
+function _exclHas(list,co,q){return !!list&&(list.indexOf(co)!==-1||(!!q&&list.indexOf(co+"@@"+q)!==-1));}
+function isExcluded(grp,mk,co,q){var x=getExclusions();return !!(x[grp]&&x[grp][mk]&&_exclHas(x[grp][mk],co,q));}
+// Only the master (admin) logins may hide or restore numbers in the averages. Companies, facilitators,
+// the shared view-only code and the marketing login can read the adjusted averages but never change them.
+function _aceMaster(){return window.ACE_ADMIN===true&&!(typeof IS_EXPORTED!=="undefined"&&IS_EXPORTED)&&!window.ACE_SOLO_COMPANY;}
+function _aceMasterOnly(){try{_aceSharedToast("Only the master logins can leave numbers out of the averages.",true);}catch(e){}}
+function toggleExclusion(grp,mk,co,q){
+  if(!_aceMaster()){_aceMasterOnly();return;}
+  var key=q?co+"@@"+q:co;
   var x=getExclusions();
   if(!x[grp])x[grp]={};
   if(!x[grp][mk])x[grp][mk]=[];
-  var idx=x[grp][mk].indexOf(co);
-  if(idx===-1)x[grp][mk].push(co);
+  var idx=x[grp][mk].indexOf(key);
+  if(idx===-1)x[grp][mk].push(key);
   else{x[grp][mk].splice(idx,1);if(!x[grp][mk].length)delete x[grp][mk];if(!Object.keys(x[grp]).length)delete x[grp];}
   saveExclusions(x);
   applyMetricExclusions();
+  _exclPush();
 }
 function clearMetricExclusions(grp,mk){
+  if(!_aceMaster()){_aceMasterOnly();return;}
   var x=getExclusions();
   if(x[grp]&&x[grp][mk]){delete x[grp][mk];if(!Object.keys(x[grp]).length)delete x[grp];}
   saveExclusions(x);
   applyMetricExclusions();
+  _exclPush();
+}
+// Shared with everyone: an admin's changes are saved on the website, and every sign-in loads them.
+var _exclPushT=null;
+function _exclPush(){
+  if(!_aceMaster())return;
+  clearTimeout(_exclPushT);
+  _exclPushT=setTimeout(function(){
+    try{_notesCall("POST",{op:"setExcl",excl:getExclusions()}).then(function(j){try{localStorage.setItem(_EXCL_KEY+"_at",j&&j.at||"");}catch(e){}}).catch(function(e){try{_aceSharedToast("Saved on this computer only: "+(e.message||e),true);}catch(x){}});}catch(e){}
+  },500);
+}
+var _exclPulled=false;
+async function _exclPull(){
+  try{
+    var base=_aceSyncBase();if(!base||_exclPulled)return;_exclPulled=true;
+    var r=await fetch(base+"/api/notes?cfg=1",{cache:"no-store"});if(!r.ok)return;
+    var j=await r.json();if(!j||!j.at)return;   // nothing saved on the website yet: keep what's here
+    localStorage.setItem(_EXCL_KEY,JSON.stringify(j.excl||{}));localStorage.setItem(_EXCL_KEY+"_at",j.at);
+    applyMetricExclusions();
+    try{if(typeof render==="function"&&S&&S.group)render();}catch(e){}
+  }catch(e){}
 }
 // Groups that should appear and be fully usable on their own (selectable,
 // exportable, etc.) but never feed into the network-wide "ACE Average" —
@@ -1963,6 +1994,63 @@ function sortGroupsPinnedLast(keys){
   return rest.concat(pinned);
 }
 
+
+// ── Manage averages: hide any number, in any quarter, from the group and ACE averages ──────────────────
+function openAvgManager(grp,mk){
+  if(!_aceMaster()){_aceMasterOnly();return;}
+  var old=document.getElementById("avgMgrModal");if(old)old.remove();
+  var groups=sortGroupsPinnedLast(Object.keys(DB.groups||{}));
+  if(!grp||!DB.groups[grp])grp=(S.group&&DB.groups[S.group])?S.group:groups[0];
+  var metrics=ALL_M.filter(function(m){return !isGpaMk||true;});
+  if(!mk||!ALL_M.some(function(m){return m.k===mk;}))mk=ALL_M[0].k;
+  var m=document.createElement("div");m.id="avgMgrModal";m.style.cssText="position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:100000;display:flex;align-items:center;justify-content:center;padding:18px";
+  var box=document.createElement("div");box.style.cssText="background:var(--surf);color:var(--tx1);border-radius:12px;width:min(1100px,100%);max-height:90vh;overflow:auto;padding:18px 22px;box-shadow:0 10px 40px rgba(0,0,0,.4)";
+  m.appendChild(box);document.body.appendChild(m);
+  m.addEventListener("click",function(e){if(e.target===m){m.remove();try{render();}catch(x){}}});
+  function esc(t){return String(t).replace(/[&<>"]/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c];});}
+  function draw(){
+    var meta=ALL_M.filter(function(x){return x.k===mk;})[0],fmt=meta.f;
+    var gd=DB.groups[grp],md=(gd.metrics&&gd.metrics[mk])||{};
+    var cos=(gd.companies||[]).filter(function(c){return c!=="Average"&&c!=="Averages";});
+    var qs=QQ.filter(function(q){return md[q]&&md[q].companies&&Object.keys(md[q].companies).some(function(c){return md[q].companies[c]!=null;});}).slice(-12);
+    var ex=(getExclusions()[grp]||{})[mk]||[];
+    var h='<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:6px"><div style="font-size:16px;font-weight:800;flex:1">Manage averages</div><button id="amClose" style="border:0;background:transparent;font-size:24px;line-height:1;cursor:pointer;color:var(--tx3)">&times;</button></div>'
+      +'<div style="font-size:11px;color:var(--tx3);margin-bottom:12px;line-height:1.5">Click a number to leave it out of the <b>group average</b> and the <b>ACE average</b> for that quarter. Click a company name to leave out <i>all</i> of its quarters. Hidden numbers still show on the company\u2019s own pages; they just stop counting in the averages. Changes are saved for everyone.</div>'
+      +'<div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:12px"><select id="amGrp" style="font:inherit;font-size:12px;padding:6px 8px;border:1px solid var(--bd);border-radius:6px;background:var(--surf);color:var(--tx1)">'+groups.map(function(g){return '<option value="'+esc(g)+'"'+(g===grp?" selected":"")+'>ACE '+esc(g)+'</option>';}).join("")+'</select>'
+      +'<select id="amMet" style="font:inherit;font-size:12px;padding:6px 8px;border:1px solid var(--bd);border-radius:6px;background:var(--surf);color:var(--tx1)">'+ALL_M.map(function(x){return '<option value="'+esc(x.k)+'"'+(x.k===mk?" selected":"")+'>'+esc(x.l||x.k)+'</option>';}).join("")+'</select>'
+      +(ex.length?'<button id="amClear" style="font:inherit;font-size:11px;font-weight:700;padding:6px 12px;border-radius:6px;border:1px solid var(--re);background:var(--surf);color:var(--re);cursor:pointer">Restore all ('+ex.length+') for this metric</button>':'')+'</div>';
+    h+='<div style="overflow:auto"><table class="cmptbl" style="width:100%;border-collapse:collapse"><thead><tr><th style="text-align:left;position:sticky;left:0;background:var(--surf)">Company</th>'+qs.map(function(q){return '<th style="text-align:right;font-size:10px;white-space:nowrap">'+esc(q.replace(" 20","\u2019"))+'</th>';}).join("")+'</tr></thead><tbody>';
+    cos.forEach(function(co){
+      var all=ex.indexOf(co)!==-1;
+      var has=qs.some(function(q){return md[q]&&md[q].companies&&md[q].companies[co]!=null;});if(!has)return;
+      h+='<tr><td data-co="'+esc(co)+'" title="'+(all?"Restore every quarter":"Leave every quarter out of the averages")+'" style="font-size:12px;font-weight:600;cursor:pointer;white-space:nowrap;position:sticky;left:0;background:var(--surf);color:'+(all?"var(--re)":"var(--tx2)")+';'+(all?"text-decoration:line-through":"")+'">'+esc(co)+(all?' <span style="font-size:9px;font-weight:700">all quarters hidden</span>':"")+'</td>';
+      qs.forEach(function(q){
+        var v=md[q]&&md[q].companies?md[q].companies[co]:null;
+        if(v==null||!ok(v,fmt)){h+='<td style="text-align:right;color:var(--tx4);font-size:11px">\u2014</td>';return;}
+        var hid=all||ex.indexOf(co+"@@"+q)!==-1;
+        h+='<td data-co="'+esc(co)+'" data-q="'+esc(q)+'" style="text-align:right;font-size:11.5px;cursor:'+(all?"default":"pointer")+';padding:5px 8px;'+(hid?"background:rgba(200,60,60,.10);color:var(--re);text-decoration:line-through;":"")+'" title="'+(all?"Whole company is hidden":(hid?"Click to put back":"Click to hide from averages"))+'">'+esc(fv(v,fmt))+'</td>';
+      });
+      h+='</tr>';
+    });
+    h+='<tr style="border-top:2px solid var(--bd);background:var(--surf2)"><td style="font-size:11px;font-weight:800;position:sticky;left:0;background:var(--surf2)">Group average</td>'+qs.map(function(q){var a=md[q]&&md[q].group_avg;return '<td style="text-align:right;font-size:11.5px;font-weight:700;color:var(--n6)">'+(a!=null&&ok(a,fmt)?esc(fv(a,fmt)):"\u2014")+'</td>';}).join("")+'</tr>';
+    h+='<tr style="background:var(--surf2)"><td style="font-size:11px;font-weight:800;position:sticky;left:0;background:var(--surf2)">ACE average</td>'+qs.map(function(q){var a=DB.ace_averages&&DB.ace_averages[mk]&&DB.ace_averages[mk][q];return '<td style="text-align:right;font-size:11.5px;font-weight:700;color:var(--g6)">'+(a!=null&&ok(a,fmt)?esc(fv(a,fmt)):"\u2014")+'</td>';}).join("")+'</tr>';
+    h+='</tbody></table></div>';
+    box.innerHTML=h;
+    document.getElementById("amClose").onclick=function(){m.remove();try{render();}catch(x){}};
+    document.getElementById("amGrp").onchange=function(){grp=this.value;draw();};
+    document.getElementById("amMet").onchange=function(){mk=this.value;draw();};
+    var cl=document.getElementById("amClear");if(cl)cl.onclick=function(){if(confirm("Put every hidden number for this metric back into the averages?")){clearMetricExclusions(grp,mk);draw();}};
+    box.querySelectorAll("td[data-co]").forEach(function(td){
+      td.onclick=function(){
+        var co=td.getAttribute("data-co"),q=td.getAttribute("data-q");
+        if(q&&ex.indexOf(co)!==-1)return;   // the whole company is hidden: restore it from the name first
+        toggleExclusion(grp,mk,co,q||null);draw();
+      };
+    });
+  }
+  draw();
+}
+
 function applyMetricExclusions(){
   var x=getExclusions();
   Object.keys(DB.groups).forEach(function(gn){
@@ -1973,7 +2061,7 @@ function applyMetricExclusions(){
         var qd=md[q];if(!qd||!qd.companies)return;
         var vals=[];
         Object.keys(qd.companies).forEach(function(co){
-          if(mkX.indexOf(co)===-1&&qd.companies[co]!=null)vals.push(qd.companies[co]);
+          if(!_exclHas(mkX,co,q)&&qd.companies[co]!=null)vals.push(qd.companies[co]);
         });
         qd.group_avg=vals.length?vals.reduce(function(a,b){return a+b;},0)/vals.length:null;
       });
@@ -2008,7 +2096,7 @@ function applyMetricExclusions(){
           Object.keys(g.metrics?.[k]?.[q]?.companies||{}).forEach(function(co){
             var key=co.trim().toLowerCase();if((coHome2[key]||gn)!==gn)return;
             var v=g.metrics[k][q].companies[co];
-            if(excl2.indexOf(co)===-1&&v!=null&&!isNaN(v)&&(!fmt2||ok(v,fmt2)))vals2.push(v);
+            if(!_exclHas(excl2,co,q)&&v!=null&&!isNaN(v)&&(!fmt2||ok(v,fmt2)))vals2.push(v);
           });
         });
         if(vals2.length)DB.ace_averages[k][q]=vals2.reduce(function(a,b){return a+b;},0)/vals2.length;
@@ -5179,6 +5267,7 @@ function renderDrillHistory(){
     var gA=md[q]&&md[q].group_avg;
     var aA=DB.ace_averages[DS.key]&&DB.ace_averages[DS.key][q];
     var hV=v!=null&&ok(v,DS.fmt);
+    var _hid=hV&&isExcluded(S.group,DS.key,S.company,q);
     var qoqH="&mdash;",diffH="&mdash;",trendH="&mdash;",trendCol="var(--tx3)";
     if(hV&&prevVal!=null&&ok(prevVal,DS.fmt)&&prevVal!=0){
       var pct=((v-prevVal)/Math.abs(prevVal))*100;var isG=DS.hi?pct>=0:pct<=0;
@@ -5191,7 +5280,7 @@ function renderDrillHistory(){
     }
     var isLatest=q===QQ[lastDataQIdx(S.group)];
     rows+="<tr"+(isLatest?' style="background:var(--n0)"':'')+"><td>"+q+(isLatest?' <small style="color:var(--n5);font-weight:700">latest</small>':"")+"</td>"
-      +"<td"+(hV?' style="color:'+col+';font-weight:800;font-family:Arial,sans-serif"':' style="color:var(--tx4)"')+">"+( hV?fv(v,DS.fmt):"&mdash;")+"</td>"
+      +"<td"+(hV?' style="color:'+col+';font-weight:800;font-family:Arial,sans-serif'+(_hid?';opacity:.55;text-decoration:line-through':'')+'"':' style="color:var(--tx4)"')+">"+( hV?fv(v,DS.fmt):"&mdash;")+(hV&&_aceMaster()?' <a href="#" data-excl-q="'+q+'" title="'+(_hid?'Put this number back into the group and ACE averages':'Leave this number out of the group and ACE averages')+'" style="font-size:9px;font-weight:700;font-family:inherit;text-decoration:none;color:'+(_hid?'var(--g6)':'var(--tx4)')+';margin-left:6px;white-space:nowrap">'+(_hid?'\u21ba restore':'hide from avg')+'</a>':'')+"</td>"
       +"<td>"+qoqH+"</td>"
       +"<td>"+diffH+"</td>"
       +"<td style='font-family:Arial,sans-serif;color:var(--tx2)'>"+(gA!=null&&ok(gA,DS.fmt)?fv(gA,DS.fmt):"&mdash;")+"</td>"
@@ -5201,6 +5290,8 @@ function renderDrillHistory(){
     if(hV)prevVal=v;
   });
   tbl.innerHTML="<thead><tr><th>Quarter</th><th>"+S.company+"</th><th>QoQ</th><th>vs Group</th><th>Group Avg</th><th>ACE Avg</th><th>Trend</th></tr></thead><tbody>"+rows+"</tbody>";
+  // One handler on the table itself (the footer below re-parses the rows, which would drop handlers set on the links).
+  tbl.onclick=function(ev){var a=ev.target.closest&&ev.target.closest("[data-excl-q]");if(!a)return;ev.preventDefault();ev.stopPropagation();toggleExclusion(S.group,DS.key,S.company,a.getAttribute("data-excl-q"));try{renderDrillChart();}catch(e){}renderDrillHistory();};
   var vals=getQW().filter(function(q){return!isGpaMk(DS.key)||gpaQOk(q);}).map(function(q){var v=md[q]&&md[q].companies&&md[q].companies[S.company];return(v!=null&&ok(v,DS.fmt))?v:null;}).filter(function(v){return v!=null;});
   if(vals.length>1){
     var first=vals[0],last=vals[vals.length-1],mn=Math.min.apply(null,vals),mx=Math.max.apply(null,vals);
@@ -5256,15 +5347,7 @@ function init(){
   // refreshed when a new file is uploaded — recompute it fresh on every load so it always
   // matches the live company data instead of silently drifting out of sync over time.
   recomputeAce();
-  // If the data has advanced to a new quarter, saved exclusions no longer apply — clear them
-  (function(){
-    var storedQ=localStorage.getItem(_EXCL_KEY+'_q');
-    var currentQ=DB.submission_counts&&DB.submission_counts.quarter;
-    if(storedQ&&currentQ&&storedQ!==currentQ){
-      localStorage.removeItem(_EXCL_KEY);
-      localStorage.removeItem(_EXCL_KEY+'_q');
-    }
-  })();
+  // Hidden numbers are kept (they are per company and per quarter, so older ones stay hidden); an admin can restore them any time.
   // Re-apply any saved exclusions so ace_averages reflects them (QQ and ace_averages now exist)
   applyMetricExclusions();
   const groups=sortGroupsPinnedLast(Object.keys(DB.groups));
@@ -5286,7 +5369,14 @@ function init(){
     S.group=COMPANY_CONFIG.group;
     S.company=COMPANY_CONFIG.company;
   }
-  gs.addEventListener("change",e=>{S.group=e.target.value;S.qPin=null;if(S.group==="__NETWORK__"){S.company="__ALL__";_netResetRange();S.tab="overview";S.netGroup=S.netGroup||"__ALL__";document.body.classList.add("net-mode");["coNm","coBg","coSb"].forEach(function(id2){var el=document.getElementById(id2);if(el)el.textContent="";});var _ca=document.getElementById("coAv");if(_ca){_ca.textContent="";_ca.style.background="";}var _ck=document.getElementById("coKpis");if(_ck)_ck.innerHTML="";buildCSel();document.querySelectorAll("[id^=t-]").forEach(t=>t.classList.add("hidden"));var nd=document.getElementById("t-overview");if(nd)nd.classList.remove("hidden");document.querySelectorAll(".tab").forEach(b=>b.classList.toggle("active",b.dataset.t==="overview"));var _mb=document.querySelector('[data-t="marketing"]');if(_mb)_mb.style.display="";var _qgb=document.querySelector('[data-t="qgrowth"]');if(_qgb)_qgb.style.display="none";var _reb=document.querySelector('[data-t="reminderemails"]');if(_reb)_reb.style.display="";var _ccb=document.querySelector('[data-t="cocompare"]');if(_ccb)_ccb.style.display="";var _mapb=document.querySelector('[data-t="map"]');if(_mapb)_mapb.style.display="";_freeHiddenCharts();buildNetPills();renderCurrentNetTab();}else{const cos=getCos();S.company=window.ACE_SOLO_COMPANY||cos[0]||"";S.qEnd=lastDataQIdx(S.group);S.tab="overview";buildCSel();document.body.classList.remove("net-mode");document.querySelectorAll("[id^=t-]").forEach(t=>t.classList.add("hidden"));const _ndo=document.getElementById("t-overview");if(_ndo)_ndo.classList.remove("hidden");document.querySelectorAll(".tab").forEach(b=>b.classList.toggle("active",b.dataset.t==="overview"));var _qgb2=document.querySelector('[data-t="qgrowth"]');if(_qgb2)_qgb2.style.display="";var _mapb2=document.querySelector('[data-t="map"]');if(_mapb2)_mapb2.style.display="none";render();}});
+  gs.addEventListener("change",e=>{
+    // Switching group keeps you on the same tab when that tab exists in the new view
+    // (some tabs are Overall-only, Quarterly Growth is single-group only; those fall back to Overview).
+    var _prevT=S.tab||"overview",_toNet=e.target.value==="__NETWORK__";
+    var _netOnly=["timemachine","marketing","reminderemails","cocompare","map","netintel"],_grpOnly=["qgrowth"];
+    var _hb=document.querySelector('#tabs button.tab[data-t="'+_prevT+'"]');
+    var _keepT=(_hb&&!_hb.hasAttribute("data-userhide")&&(_toNet?_grpOnly:_netOnly).indexOf(_prevT)===-1)?_prevT:"overview";
+    S.group=e.target.value;S.qPin=null;if(S.group==="__NETWORK__"){S.company="__ALL__";_netResetRange();S.tab=_keepT;S.netGroup=S.netGroup||"__ALL__";document.body.classList.add("net-mode");["coNm","coBg","coSb"].forEach(function(id2){var el=document.getElementById(id2);if(el)el.textContent="";});var _ca=document.getElementById("coAv");if(_ca){_ca.textContent="";_ca.style.background="";}var _ck=document.getElementById("coKpis");if(_ck)_ck.innerHTML="";buildCSel();document.querySelectorAll("[id^=t-]").forEach(t=>t.classList.add("hidden"));var nd=document.getElementById("t-"+S.tab);if(nd)nd.classList.remove("hidden");document.querySelectorAll(".tab").forEach(b=>b.classList.toggle("active",b.dataset.t===S.tab));var _mb=document.querySelector('[data-t="marketing"]');if(_mb)_mb.style.display="";var _qgb=document.querySelector('[data-t="qgrowth"]');if(_qgb)_qgb.style.display="none";var _reb=document.querySelector('[data-t="reminderemails"]');if(_reb)_reb.style.display="";var _ccb=document.querySelector('[data-t="cocompare"]');if(_ccb)_ccb.style.display="";var _mapb=document.querySelector('[data-t="map"]');if(_mapb)_mapb.style.display="";try{_aceSyncTabs();}catch(e){}_freeHiddenCharts();buildNetPills();renderCurrentNetTab();}else{const cos=getCos();S.company=window.ACE_SOLO_COMPANY||cos[0]||"";S.qEnd=lastDataQIdx(S.group);S.tab=_keepT;buildCSel();document.body.classList.remove("net-mode");document.querySelectorAll("[id^=t-]").forEach(t=>t.classList.add("hidden"));const _ndo=document.getElementById("t-"+S.tab);if(_ndo)_ndo.classList.remove("hidden");document.querySelectorAll(".tab").forEach(b=>b.classList.toggle("active",b.dataset.t===S.tab));var _qgb2=document.querySelector('[data-t="qgrowth"]');if(_qgb2)_qgb2.style.display="";var _mapb2=document.querySelector('[data-t="map"]');if(_mapb2)_mapb2.style.display="none";try{_aceSyncTabs();}catch(e){}render();}});
   document.getElementById("cSel").addEventListener("change",function(e){if(S.group==="__NETWORK__"){S.netGroup=e.target.value;renderNetwork();}else{S.company=e.target.value;render();}});
   window._aceTabClick=function(tabName){
     try{
@@ -5295,6 +5385,7 @@ function init(){
       var _prevTab=S.tab,_prevGroup=S.group;
       S.tab=tabName;
       if(S.tab==="network"){S.tab="overview";S.group="__NETWORK__";S.company="__ALL__";S.netGroup=S.netGroup||"__ALL__";_netResetRange();const gs=document.getElementById("gSel");if(gs)gs.value="__NETWORK__";buildCSel();}
+      try{_aceSyncTabs();}catch(e){}
       if(S.group==="__NETWORK__"){document.body.classList.add("net-mode");["coNm","coBg","coSb"].forEach(function(id4){var el4=document.getElementById(id4);if(el4)el4.textContent="";});var _ca4=document.getElementById("coAv");if(_ca4){_ca4.textContent="";_ca4.style.background="";_ca4.style.boxShadow="";}var _ck4=document.getElementById("coKpis");if(_ck4)_ck4.innerHTML="";}else{document.body.classList.remove("net-mode");}
       document.querySelectorAll(".tab").forEach(b=>b.classList.remove("active"));
       var activeBtn=document.querySelector('.tab[data-t="'+S.tab+'"]');if(activeBtn)activeBtn.classList.add("active");
@@ -5795,7 +5886,18 @@ function _renderCoHeader(){
   cos.forEach((co,i)=>{const cc=COLORS[i%COLORS.length];const btn=document.createElement("button");btn.className="pill"+(co===S.company?" active":"");btn.textContent=coDisp(co);if(co===S.company)btn.style.cssText=`background:${cc}18;color:${cc};border-color:${cc};`;btn.addEventListener("click",()=>{S.company=co;document.getElementById("cSel").value=co;render();});pn.appendChild(btn);});
   if(_rosterEditable()){const nb=document.createElement("button");nb.className="pill pill-manage";nb.textContent="Company names";nb.title="Change how companies are named on the dashboard and in presentations";nb.addEventListener("click",openNameManager);pn.appendChild(nb);const mb=document.createElement("button");mb.className="pill pill-manage";mb.style.marginLeft="6px";mb.textContent="Manage roster";mb.title="Remove or restore companies in this group";mb.addEventListener("click",openRosterManager);pn.appendChild(mb);const db2=document.createElement("button");db2.className="pill pill-manage";db2.style.marginLeft="6px";db2.textContent="Remove data";db2.title="Delete a single value (outlier or typo) for everyone";db2.addEventListener("click",openDataRemover);pn.appendChild(db2);}
 }
-function render(){try{_aceStartLimitCut(DB);_aceCanonRawGroups(DB);}catch(e){}applyMetricExclusions();_cleanOverlays();var _niBtn=document.getElementById("tab-btn-netintel");if(_niBtn)_niBtn.style.display=S.group==="__NETWORK__"?"":"none";var _mktBtn=document.querySelector('[data-t="marketing"]');if(_mktBtn)_mktBtn.style.display=S.group==="__NETWORK__"?"":"none";var _qgBtn=document.querySelector('[data-t="qgrowth"]');if(_qgBtn)_qgBtn.style.display=S.group==="__NETWORK__"?"none":"";var _tmBtn=document.querySelector('[data-t="timemachine"]');if(_tmBtn)_tmBtn.style.display=S.group==="__NETWORK__"?"":"none";var _reBtn=document.querySelector('[data-t="reminderemails"]');if(_reBtn)_reBtn.style.display=S.group==="__NETWORK__"?"":"none";var _ccBtn=document.querySelector('[data-t="cocompare"]');if(_ccBtn)_ccBtn.style.display=S.group==="__NETWORK__"?"":"none";var _mapBtn=document.querySelector('[data-t="map"]');if(_mapBtn)_mapBtn.style.display=S.group==="__NETWORK__"?"":"none";if(S.group==="__NETWORK__"){document.querySelectorAll("[id^=t-]").forEach(function(t){t.classList.add("hidden");});var nd=document.getElementById("t-"+(S.tab||"overview"));if(nd)nd.classList.remove("hidden");document.body.classList.add("net-mode");_freeHiddenCharts();buildNetPills();renderCurrentNetTab();return;}document.body.classList.remove("net-mode");_freeHiddenCharts();
+
+// Which tabs exist depends only on the view: Overall (all groups) vs a single group. ONE routine sets it, called
+// from every place that changes the view, so the tab bar can never be left half-way between the two.
+function _aceSyncTabs(){
+  if(window.ACE_MKT)return;   // the marketing login has its own fixed tab
+  var net=S.group==="__NETWORK__";
+  function show(t,on){var b=document.querySelector('#tabs button.tab[data-t="'+t+'"]');if(b)b.style.display=on?"":"none";}
+  ["timemachine","marketing","reminderemails","cocompare","map"].forEach(function(t){show(t,net);});
+  show("qgrowth",!net);
+  var ni=document.getElementById("tab-btn-netintel");if(ni)ni.style.display=net?"":"none";
+}
+function render(){try{_aceSyncTabs();}catch(e){}try{_aceStartLimitCut(DB);_aceCanonRawGroups(DB);}catch(e){}applyMetricExclusions();_cleanOverlays();var _niBtn=document.getElementById("tab-btn-netintel");if(_niBtn)_niBtn.style.display=S.group==="__NETWORK__"?"":"none";var _mktBtn=document.querySelector('[data-t="marketing"]');if(_mktBtn)_mktBtn.style.display=S.group==="__NETWORK__"?"":"none";var _qgBtn=document.querySelector('[data-t="qgrowth"]');if(_qgBtn)_qgBtn.style.display=S.group==="__NETWORK__"?"none":"";var _tmBtn=document.querySelector('[data-t="timemachine"]');if(_tmBtn)_tmBtn.style.display=S.group==="__NETWORK__"?"":"none";var _reBtn=document.querySelector('[data-t="reminderemails"]');if(_reBtn)_reBtn.style.display=S.group==="__NETWORK__"?"":"none";var _ccBtn=document.querySelector('[data-t="cocompare"]');if(_ccBtn)_ccBtn.style.display=S.group==="__NETWORK__"?"":"none";var _mapBtn=document.querySelector('[data-t="map"]');if(_mapBtn)_mapBtn.style.display=S.group==="__NETWORK__"?"":"none";if(S.group==="__NETWORK__"){document.querySelectorAll("[id^=t-]").forEach(function(t){t.classList.add("hidden");});var nd=document.getElementById("t-"+(S.tab||"overview"));if(nd)nd.classList.remove("hidden");document.body.classList.add("net-mode");_freeHiddenCharts();buildNetPills();renderCurrentNetTab();return;}document.body.classList.remove("net-mode");_freeHiddenCharts();
   _renderCoHeader();
   if(S.group!=="__NETWORK__"){
     if(S.qPin!=null&&QQ.indexOf(S.qPin)!==-1){
@@ -6324,7 +6426,7 @@ function _renderPresMetric(outer,sl,grp){
     var clrExclBtn=document.createElement("button");clrExclBtn.type="button";clrExclBtn.textContent="Restore "+exclList.length+" excluded";
     clrExclBtn.style.cssText="margin-top:5px;font-size:9px;font-weight:600;color:rgb(8,127,64);background:none;border:1px solid rgba(8,127,64,.35);border-radius:5px;padding:2px 6px;cursor:pointer;";
     clrExclBtn.addEventListener("click",function(e){e.stopPropagation();clearMetricExclusions(grp,sl.k);renderPresent();});
-    grpAvgCard.appendChild(clrExclBtn);
+    if(_aceMaster())grpAvgCard.appendChild(clrExclBtn);
   }
   statsGrid.appendChild(grpAvgCard);
   statsGrid.appendChild(miniCard("ACE Avg",aAvg!=null?fv(aAvg,sl.f):" - ",_aChg&&_aChg.txt,"rgba(38,38,101,.25)","var(--n6)",_aChg&&_aChg.col));
@@ -6522,7 +6624,7 @@ function _renderPresGpa(outer,gs,grp){
     var gClrExclBtn=document.createElement("button");gClrExclBtn.type="button";gClrExclBtn.textContent="Restore "+gExclList.length+" excluded";
     gClrExclBtn.style.cssText="margin-top:5px;font-size:9px;font-weight:600;color:rgb(8,127,64);background:none;border:1px solid rgba(8,127,64,.35);border-radius:5px;padding:2px 6px;cursor:pointer;";
     gClrExclBtn.addEventListener("click",function(e){e.stopPropagation();clearMetricExclusions(grp,gs.k);renderPresent();});
-    gGrpAvgCard.appendChild(gClrExclBtn);
+    if(_aceMaster())gGrpAvgCard.appendChild(gClrExclBtn);
   }
   statsGrid.appendChild(gGrpAvgCard);
   statsGrid.appendChild(gcard("ACE Average",gaAvg!=null?gaAvg.toFixed(2):" - ",null,"rgba(38,38,101,.25)","var(--n6)"));
@@ -7101,10 +7203,42 @@ var ACE_LOCATIONS=(function(){try{var d=JSON.parse(localStorage.getItem('ace_loc
 function _saveLocations(){try{localStorage.setItem('ace_locs',JSON.stringify(ACE_LOCATIONS));}catch(e){}}
 
 // Viewport [x,y,w,h] that frames one state (or the whole map when abbr is empty).
+
+// ── Canada: simplified province / territory outlines (longitude, latitude), projected with the same
+// function as the US pins, so lat/lng pins line up and the provinces sit above the US border.
+var CA_NAMES={BC:"British Columbia",AB:"Alberta",SK:"Saskatchewan",MB:"Manitoba",ON:"Ontario",QC:"Quebec",NB:"New Brunswick",NS:"Nova Scotia",PE:"Prince Edward Island",NL:"Newfoundland & Labrador",YT:"Yukon",NT:"Northwest Territories",NU:"Nunavut"};
+var CA_GEO={
+  BC:[[[-139.06,60],[-120,60],[-120,54.5],[-118.9,53.5],[-116.5,51.5],[-115,50],[-114.07,49],[-123.2,49],[-123.5,48.4],[-125,48.5],[-127.5,50.3],[-128.5,52],[-130.2,54.2],[-130,55.9],[-131.5,56.5],[-133.5,58.5],[-136.5,59.5]]],
+  AB:[[[-120,60],[-110,60],[-110,49],[-114.07,49],[-115,50],[-116.5,51.5],[-118.9,53.5],[-120,54.5]]],
+  SK:[[[-110,60],[-102,60],[-102,54],[-101.4,53.8],[-101.4,49],[-110,49]]],
+  MB:[[[-102,60],[-94.8,60],[-94.5,58.7],[-92.6,57.1],[-94.7,55],[-95.15,52],[-95.15,49],[-101.4,49],[-101.4,53.8],[-102,54]]],
+  ON:[[[-95.15,49],[-95.15,52],[-94.7,55],[-92.6,57.1],[-89,56.85],[-86,55.3],[-82.3,55.1],[-82.2,53],[-80.5,51.5],[-79.5,51.3],[-79.5,48.4],[-79,47.3],[-77.5,46],[-76,45.4],[-74.7,45],[-76.3,44.2],[-79.2,43.4],[-79,43.1],[-80,42.8],[-81.5,42.6],[-82.5,42],[-83.1,42.3],[-82.4,43],[-81.7,43.9],[-81.5,45.2],[-80.2,44.6],[-80,45.9],[-81.5,46.1],[-84,46.2],[-84.8,46.5],[-84.7,47.9],[-86.5,48.7],[-88.4,48.3],[-89.6,48],[-90.8,48.2],[-92,48.3],[-94.6,48.7]]],
+  QC:[[[-79.5,51.3],[-79,52.5],[-78.8,54],[-77.8,55.5],[-77.5,57],[-78.5,58.5],[-78,60],[-77.8,62.3],[-73.5,62.2],[-70,61],[-67.5,59.5],[-64.5,60.3],[-65.5,58.5],[-63.5,57.2],[-61.8,55.6],[-60.4,53.6],[-57.1,51.4],[-60,50.2],[-64.5,50.2],[-64.7,49.1],[-64.2,48.8],[-64.5,48],[-66.5,48],[-67.8,47.1],[-69.2,47.45],[-70,46.4],[-71.5,45],[-74.7,45],[-76,45.4],[-77.5,46],[-79,47.3],[-79.5,48.4]]],
+  NB:[[[-67.8,47.1],[-66.5,48],[-64.8,47.9],[-64.7,46.7],[-64.1,46],[-64.5,45.8],[-65.9,45.3],[-67.2,45.1],[-67.8,45.7]]],
+  NS:[[[-66.3,43.8],[-66.1,44.4],[-64.9,45.3],[-64.1,45.7],[-62.5,45.75],[-61.2,45.7],[-60.1,46.3],[-59.8,45.9],[-60.9,45.4],[-61.5,45],[-63,44.6],[-64.5,43.6],[-65.6,43.4]]],
+  PE:[[[-64.4,46.4],[-63.8,46.5],[-62,46.45],[-62,46.2],[-63.3,45.95],[-64.1,46.3]]],
+  NL:[[[-64.5,60.3],[-65.5,58.5],[-63.5,57.2],[-61.8,55.6],[-60.4,53.6],[-57.1,51.4],[-55.9,52],[-55.7,53.5],[-57.5,54.8],[-59.5,55.8],[-61.5,57.5],[-62.8,59]],
+      [[-59.3,47.6],[-56,47.5],[-52.7,46.7],[-52.7,47.6],[-53.5,49.2],[-55.3,49.5],[-55.5,51.6],[-56.8,51.6],[-58.5,50],[-59.3,48.5]]],
+  YT:[[[-141,60],[-124,60],[-124,65],[-128.5,67],[-136.5,68.5],[-141,69.6]]],
+  NT:[[[-124,60],[-102,60],[-102,64],[-110,68],[-114,70.5],[-123,71],[-128,70.5],[-133,69.5],[-136.5,68.5],[-128.5,67],[-124,65]]],
+  NU:[[[-102,60],[-94.8,60],[-93.5,62],[-90.5,64],[-86,66.5],[-83,68],[-75,71],[-68,70],[-62,66.5],[-65,62],[-73,62.5],[-80,63.5],[-90,66.5],[-102,68],[-110,68],[-102,64]]]
+};
+var CA_LABEL_GEO={BC:[-125,54.5],AB:[-115,55],SK:[-106,54.5],MB:[-98,55.5],ON:[-85,50.5],QC:[-72,52],NB:[-66.4,46.6],NS:[-63,45.1],PE:[-63.2,46.3],NL:[-60,53.2],YT:[-135,60.8],NT:[-113,60.8],NU:[-96,60.8]};
+var CA_PATHS={},CA_CENTERS={};
+(function(){
+  Object.keys(CA_GEO).forEach(function(k){
+    CA_PATHS[k]=CA_GEO[k].map(function(ring){return "M"+ring.map(function(pt){var q=_projGeoToMapXY(pt[1],pt[0]);return q[0].toFixed(1)+","+q[1].toFixed(1);}).join("L")+"Z";}).join("");
+    var c=CA_LABEL_GEO[k];CA_CENTERS[k]=_projGeoToMapXY(c[1],c[0]);
+  });
+})();
+var MAP_PATHS=Object.assign({},US_STATE_PATHS,CA_PATHS);
+function _mapCenter(a){return US_STATE_CENTERS[a]||CA_CENTERS[a]||null;}
+// The whole map. With Canada switched on the frame grows upward and to the east/west to take in the provinces.
+function _mapFullVB(){return S.mapCanada?[-100,-212,1300,812]:[0,0,960,600];}
 function _mapVBFor(abbr){
-  var W0=960,H0=600;if(!abbr||!US_STATE_PATHS[abbr])return [0,0,W0,H0];
+  var W0=960,H0=600;if(!abbr||!MAP_PATHS[abbr])return _mapFullVB();
   var ns="http://www.w3.org/2000/svg",t=document.createElementNS(ns,"svg");t.setAttribute("viewBox","0 0 "+W0+" "+H0);t.style.cssText="position:absolute;left:-9999px;top:0;width:"+W0+"px;height:"+H0+"px;visibility:hidden;";
-  var p=document.createElementNS(ns,"path");p.setAttribute("d",US_STATE_PATHS[abbr]);t.appendChild(p);document.body.appendChild(t);
+  var p=document.createElementNS(ns,"path");p.setAttribute("d",MAP_PATHS[abbr]);t.appendChild(p);document.body.appendChild(t);
   var b=p.getBBox();t.remove();
   var vw=Math.max(b.width*1.35,b.height*1.35*(W0/H0),90),vh=vw*(H0/W0);
   return [b.x+b.width/2-vw/2,b.y+b.height/2-vh/2,vw,vh];
@@ -7112,6 +7246,7 @@ function _mapVBFor(abbr){
 // Animated zoom into a state (or back out when abbr is null): glide the viewport, fade the pins, then redraw at the new zoom.
 var _mapAnimBusy=false;
 function _mapGoto(abbr){
+  S._mapVB=null;S._mapVBst=null;
   var svg=document.querySelector("#t-map svg");
   var reduce=false;try{reduce=window.matchMedia&&window.matchMedia("(prefers-reduced-motion: reduce)").matches;}catch(e){}
   if(!svg||_mapAnimBusy||reduce){S.mapState=abbr||null;renderMap();return;}
@@ -7130,6 +7265,90 @@ function _mapGoto(abbr){
     else{_mapAnimBusy=false;S.mapState=abbr||null;S._mapFadeIn=true;renderMap();}
   }
   requestAnimationFrame(step);
+}
+// ── Compare regions / states ──────────────────────────────────────────────
+// Regions are simple groupings of the states on the map; change them here if you split them differently.
+var MAP_REGIONS={"Northeast":["CT","ME","MA","NH","RI","VT","NJ","NY","PA"],
+  "Southeast":["DE","MD","DC","VA","WV","NC","SC","GA","FL","KY","TN","AL","MS","AR","LA"],
+  "Midwest":["IL","IN","MI","OH","WI","IA","KS","MN","MO","NE","ND","SD"],
+  "Southwest":["TX","OK","NM","AZ"],
+  "West":["CO","ID","MT","NV","UT","WY","CA","OR","WA","AK","HI"],
+  "Canada":["BC","AB","SK","MB","ON","QC","NB","NS","PE","NL","YT","NT","NU"]};
+function _mapRegionCompare(host,grps,STATE_FULL){
+  host.innerHTML="";
+  // every located company once (a company in two groups is counted once)
+  var seen={},list=[];
+  grps.forEach(function(g){var gd=DB.groups[g];if(!gd)return;(gd.companies||[]).forEach(function(co){
+    if(co==="Average"||co==="Averages")return;var loc=ACE_LOCATIONS[g+"|"+co];if(!loc)return;
+    var k=String(co).toLowerCase();if(seen[k])return;seen[k]=1;list.push({co:co,grp:g,st:loc.split("|")[0]});});});
+  var card=document.createElement("div");card.className="card";card.style.cssText="padding:18px 20px;margin:4px 20px 24px";
+  var ttl=document.createElement("div");ttl.style.cssText="font-size:13px;font-weight:800;color:var(--n7);text-transform:uppercase;letter-spacing:.06em;margin-bottom:4px";ttl.textContent="Compare Regions & States";card.appendChild(ttl);
+  var sub=document.createElement("div");sub.style.cssText="font-size:11px;color:var(--tx3);margin-bottom:14px";
+  sub.textContent="Pick two regions or states. Figures are the typical (median) company in each place, from each company's latest submission, next to the ACE network for reference.";card.appendChild(sub);
+  var stCount={};list.forEach(function(x){stCount[x.st]=(stCount[x.st]||0)+1;});
+  function opts(sel,cur){
+    var og=document.createElement("optgroup");og.label="Regions";
+    Object.keys(MAP_REGIONS).forEach(function(r){var n=list.filter(function(x){return MAP_REGIONS[r].indexOf(x.st)!==-1;}).length;var o=document.createElement("option");o.value="R:"+r;o.textContent=r+" ("+n+")";if(cur==="R:"+r)o.selected=true;og.appendChild(o);});
+    sel.appendChild(og);
+    var og2=document.createElement("optgroup");og2.label="States";
+    Object.keys(stCount).sort(function(a,b){return (STATE_FULL[a]||a).localeCompare(STATE_FULL[b]||b);}).forEach(function(st){var o=document.createElement("option");o.value="S:"+st;o.textContent=(STATE_FULL[st]||st)+" ("+stCount[st]+")";if(cur==="S:"+st)o.selected=true;og2.appendChild(o);});
+    sel.appendChild(og2);
+  }
+  var row=document.createElement("div");row.style.cssText="display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-bottom:16px";
+  function pick(key,color,label){
+    var w=document.createElement("div");w.style.cssText="display:flex;align-items:center;gap:8px;border:2px solid "+color+";border-radius:8px;padding:6px 10px";
+    var l=document.createElement("span");l.style.cssText="font-size:9px;font-weight:700;text-transform:uppercase;letter-spacing:.08em;color:"+color;l.textContent=label;
+    var sel=document.createElement("select");sel.style.cssText="font:inherit;font-size:12px;font-weight:600;padding:4px 6px;border:1px solid var(--bd);border-radius:6px;background:var(--surf);color:var(--tx1);min-width:190px";
+    var b=document.createElement("option");b.value="";b.textContent="Choose…";sel.appendChild(b);opts(sel,S[key]);
+    sel.onchange=function(){S[key]=sel.value||null;_mapRegionCompare(host,grps,STATE_FULL);};
+    w.appendChild(l);w.appendChild(sel);return w;
+  }
+  var NAVYc="#272262",GREENc="#087f40";
+  row.appendChild(pick("regA",NAVYc,"A"));var vs=document.createElement("span");vs.textContent="vs";vs.style.cssText="font-weight:800;color:var(--tx3)";row.appendChild(vs);row.appendChild(pick("regB",GREENc,"B"));
+  card.appendChild(row);
+  host.appendChild(card);
+  if(!S.regA||!S.regB||S.regA===S.regB){
+    var m=document.createElement("div");m.style.cssText="text-align:center;padding:26px;color:var(--tx4);font-size:12px";
+    m.textContent=S.regA&&S.regA===S.regB?"Pick two different places.":(list.length?"Choose two places above — or click a state on the map and press \u201cCompare this state\u201d.":"No companies have a location yet. Set locations on the right, then compare.");
+    card.appendChild(m);return;
+  }
+  function members(key){
+    if(key.indexOf("R:")===0){var sts=MAP_REGIONS[key.slice(2)]||[];return list.filter(function(x){return sts.indexOf(x.st)!==-1;});}
+    return list.filter(function(x){return x.st===key.slice(2);});
+  }
+  function nm(key){return key.indexOf("R:")===0?key.slice(2)+" region":(STATE_FULL[key.slice(2)]||key.slice(2));}
+  // One quarter: the most common latest quarter of Total Sales, or newer.
+  function qk(q){try{return _quarterSortKey(q);}catch(e){return 0;}}
+  var cnt={};list.forEach(function(x){var md=DB.groups[x.grp].metrics["Total Sales"];var q=md&&lqCo(md,x.co);if(q)cnt[q]=(cnt[q]||0)+1;});
+  var curQ=Object.keys(cnt).sort(function(a,b){return (cnt[b]-cnt[a])||(qk(b)-qk(a));})[0]||"",curK=qk(curQ);
+  function val(x,mk,f){var md=DB.groups[x.grp].metrics[mk];if(!md)return null;var q=lqCo(md,x.co);if(!q||qk(q)<curK)return null;var v=md[q]&&md[q].companies?md[q].companies[x.co]:null;return v!=null&&ok(v,f)?v:null;}
+  function med(a){a=a.filter(function(v){return v!=null&&isFinite(v);}).sort(function(p,q){return p-q;});if(!a.length)return null;var h=a.length>>1;return a.length%2?a[h]:(a[h-1]+a[h])/2;}
+  var net=list;
+  var cols=[{key:S.regA,color:NAVYc,list:members(S.regA)},{key:S.regB,color:GREENc,list:members(S.regB)}];
+  var ms=FM.concat(OM).concat(GM.slice(4).map(function(g){return {k:g.k,l:g.l+" GPA",f:"gpa",hi:true};}));
+  var h='<div style="overflow-x:auto"><table class="cmptbl" style="width:100%"><thead><tr><th style="text-align:left;font-size:9px;font-weight:700;color:var(--tx3);min-width:150px">Metric <span style="font-weight:400">('+curQ+')</span></th>';
+  cols.forEach(function(c){h+='<th style="text-align:right;color:'+c.color+';border-bottom:2px solid '+c.color+'">'+nm(c.key)+'<div style="font-size:9px;font-weight:400;color:var(--tx4)">'+c.list.length+' compan'+(c.list.length===1?"y":"ies")+'</div></th>';});
+  h+='<th style="text-align:right;color:var(--tx3)">ACE network<div style="font-size:9px;font-weight:400;color:var(--tx4)">'+net.length+' companies</div></th></tr></thead><tbody>';
+  // combined revenue row
+  function revSum(l){var t=0,n=0;l.forEach(function(x){var v=val(x,"Total Sales","$");if(v>0){t+=v;n++;}});return n?t:null;}
+  h+='<tr><td style="font-size:12px;font-weight:600;color:var(--tx2)">Combined revenue</td>';
+  cols.forEach(function(c){var v=revSum(c.list);h+='<td style="text-align:right;font-size:12px">'+(v!=null?fv(v,"$"):" - ")+'</td>';});
+  h+='<td style="text-align:right;font-size:12px;color:var(--tx3)">'+(revSum(net)!=null?fv(revSum(net),"$"):" - ")+'</td></tr>';
+  ms.forEach(function(m){
+    var vals=cols.map(function(c){var a=c.list.map(function(x){return val(x,m.k,m.f);}).filter(function(v){return v!=null;});return {v:med(a),n:a.length};});
+    var nv=med(net.map(function(x){return val(x,m.k,m.f);}));
+    if(vals[0].v==null&&vals[1].v==null)return;
+    var win=null;if(vals[0].v!=null&&vals[1].v!=null&&Math.abs(vals[0].v-vals[1].v)>1e-9)win=(m.hi?vals[0].v>vals[1].v:vals[0].v<vals[1].v)?0:1;
+    h+='<tr><td style="font-size:12px;font-weight:600;color:var(--tx2)">'+(m.l||m.k)+(m.k==="Total Sales"?" <span style='font-weight:400;color:var(--tx4)'>(typical)</span>":"")+'</td>';
+    vals.forEach(function(x,i){h+='<td style="text-align:right;font-size:12px;font-weight:'+(win===i?700:400)+';color:'+(win===i?cols[i].color:"var(--tx1)")+'">'+(x.v!=null?fv(x.v,m.f):" - ")+(x.v!=null?' <span style="font-size:9px;color:var(--tx4);font-weight:400">n='+x.n+'</span>':"")+'</td>';});
+    h+='<td style="text-align:right;font-size:12px;color:var(--tx3)">'+(nv!=null?fv(nv,m.f):" - ")+'</td></tr>';
+  });
+  h+='</tbody></table></div><div style="font-size:10px;color:var(--tx4);margin-top:8px">Bold = the better of the two on that metric. n = companies with that figure. Regions: '+Object.keys(MAP_REGIONS).map(function(r){return r+" ("+MAP_REGIONS[r].join(", ")+")";}).join(" · ")+'.</div>';
+  // company lists
+  h+='<div style="display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:14px">';
+  cols.forEach(function(c){h+='<div style="font-size:11px;color:var(--tx2);line-height:1.6"><strong style="color:'+c.color+'">'+nm(c.key)+'</strong><br>'+(c.list.length?c.list.map(function(x){return x.co+" <span style='color:var(--tx4)'>("+x.st+")</span>";}).join(" · "):"No companies located here yet")+'</div>';});
+  h+='</div>';
+  var body=document.createElement("div");body.innerHTML=h;card.appendChild(body);
 }
 function renderMap(){
   console.log("renderMap called, S.tab=",S.tab,"S.group=",S.group);
@@ -7166,7 +7385,11 @@ function renderMap(){
   var mapBox=document.createElement("div");
   mapBox.style.cssText="flex:1;min-width:520px;";
   var STATE_FULL={AL:"Alabama",AK:"Alaska",AZ:"Arizona",AR:"Arkansas",CA:"California",CO:"Colorado",CT:"Connecticut",DE:"Delaware",DC:"Washington, D.C.",FL:"Florida",GA:"Georgia",HI:"Hawaii",ID:"Idaho",IL:"Illinois",IN:"Indiana",IA:"Iowa",KS:"Kansas",KY:"Kentucky",LA:"Louisiana",ME:"Maine",MD:"Maryland",MA:"Massachusetts",MI:"Michigan",MN:"Minnesota",MS:"Mississippi",MO:"Missouri",MT:"Montana",NE:"Nebraska",NV:"Nevada",NH:"New Hampshire",NJ:"New Jersey",NM:"New Mexico",NY:"New York",NC:"North Carolina",ND:"North Dakota",OH:"Ohio",OK:"Oklahoma",OR:"Oregon",PA:"Pennsylvania",RI:"Rhode Island",SC:"South Carolina",SD:"South Dakota",TN:"Tennessee",TX:"Texas",UT:"Utah",VT:"Vermont",VA:"Virginia",WA:"Washington",WV:"West Virginia",WI:"Wisconsin",WY:"Wyoming"};
-  var zs=(S.mapState&&US_STATE_PATHS[S.mapState])?S.mapState:null;   // the state the map is zoomed to, if any
+  Object.assign(STATE_FULL,CA_NAMES);
+  var zs=(S.mapState&&MAP_PATHS[S.mapState])?S.mapState:null;   // the state the map is zoomed to, if any
+  // Canada appears automatically when any company is located there; the toggle in the title row switches it on or off.
+  if(S.mapCanada==null)S.mapCanada=Object.keys(ACE_LOCATIONS).some(function(k){return !!CA_PATHS[(ACE_LOCATIONS[k]||"").split("|")[0]];});
+  if(zs&&CA_PATHS[zs])S.mapCanada=true;
   var mapTitle=document.createElement("div");mapTitle.style.cssText="font-size:13px;font-weight:800;color:var(--n7);margin-bottom:12px;text-transform:uppercase;letter-spacing:.06em;display:flex;align-items:center;gap:12px;flex-wrap:wrap;";
   if(zs){
     // Path along the top: Company Locations  ›  All states  ›  Texas  (the middle one is a link back)
@@ -7180,9 +7403,14 @@ function renderMap(){
     var crumbHere=document.createElement("span");crumbHere.textContent=STATE_FULL[zs]||zs;mapTitle.appendChild(crumbHere);
   }else mapTitle.appendChild(document.createTextNode("Company Locations"));
   if(zs){
-    var esc=document.createElement("span");esc.style.cssText="font-size:10px;font-weight:500;letter-spacing:0;text-transform:none;color:var(--tx4);";esc.textContent="Press Esc to go back";mapTitle.appendChild(esc);
+    var esc=document.createElement("span");esc.style.cssText="font-size:10px;font-weight:500;letter-spacing:0;text-transform:none;color:var(--tx4);";esc.textContent="Drag to move · scroll or +/− to zoom · Esc goes back";mapTitle.appendChild(esc);
   }else{
-    var hint=document.createElement("span");hint.style.cssText="font-size:10px;font-weight:500;letter-spacing:0;text-transform:none;color:var(--tx4);";hint.textContent="Click a state to zoom in";mapTitle.appendChild(hint);
+    var hint=document.createElement("span");hint.style.cssText="font-size:10px;font-weight:500;letter-spacing:0;text-transform:none;color:var(--tx4);";hint.textContent="Click a state or province to zoom in";mapTitle.appendChild(hint);
+    var canBtn=document.createElement("button");canBtn.type="button";canBtn.textContent=S.mapCanada?"Canada: on":"Canada: off";
+    canBtn.title="Show or hide the Canadian provinces";
+    canBtn.style.cssText="margin-left:auto;font:inherit;font-size:11px;font-weight:700;letter-spacing:0;text-transform:none;padding:5px 12px;border-radius:14px;cursor:pointer;border:1.5px solid var(--n5);background:"+(S.mapCanada?"var(--n6)":"var(--surf)")+";color:"+(S.mapCanada?"#fff":"var(--n6)")+";";
+    canBtn.onclick=function(){S.mapCanada=!S.mapCanada;renderMap();};
+    mapTitle.appendChild(canBtn);
   }
   mapBox.appendChild(mapTitle);
 
@@ -7225,18 +7453,19 @@ function renderMap(){
   var SVG_W=960,SVG_H=600;
   var svgEl=document.createElementNS("http://www.w3.org/2000/svg","svg");
   // Zoomed: fit the clicked state's bounding box (same 8:5 shape as the full map).
-  var vb=[0,0,SVG_W,SVG_H],Zm=1;
+  var vb=_mapFullVB(),Zm=1,baseVB=null;
   if(zs){
-    vb=_mapVBFor(zs);Zm=SVG_W/vb[2];
+    baseVB=_mapVBFor(zs);Zm=SVG_W/baseVB[2];
+    vb=(S._mapVB&&S._mapVBst===zs)?S._mapVB.slice():baseVB.slice();   // keeps the place you moved to when something redraws
   }
-  var kz=zs?1.7/Zm:1;   // zoomed: draw pins, labels and lines at a size that reads well on screen
+  var kz=(zs?1.7/Zm:vb[2]/SVG_W)*(S.mapPinScale||1);   // zoomed: draw pins, labels and lines at a size that reads well on screen
   svgEl.setAttribute("viewBox",vb.join(" "));
   svgEl.setAttribute("width","100%");
   svgEl.setAttribute("style","display:block;border-radius:10px;background:var(--surf2);");
 
   // Draw state paths
-  Object.keys(US_STATE_PATHS).forEach(function(abbr){
-    var pathData=US_STATE_PATHS[abbr];
+  Object.keys(S.mapCanada?MAP_PATHS:US_STATE_PATHS).forEach(function(abbr){
+    var pathData=MAP_PATHS[abbr];
     var hasCos=!!(stateToCompanies[abbr]&&stateToCompanies[abbr].length);
     var path=document.createElementNS("http://www.w3.org/2000/svg","path");
     path.setAttribute("d",pathData);
@@ -7262,12 +7491,12 @@ function renderMap(){
     svgEl.appendChild(path);
 
     // State label
-    var cx=US_STATE_CENTERS[abbr];
+    var cx=_mapCenter(abbr);
     if(cx&&(!zs||abbr!==zs)&&!(zs&&abbr!==zs)){
       var text=document.createElementNS("http://www.w3.org/2000/svg","text");
       text.setAttribute("x",cx[0]);text.setAttribute("y",cx[1]);
       text.setAttribute("text-anchor","middle");text.setAttribute("dominant-baseline","middle");
-      text.setAttribute("font-size","7");text.setAttribute("font-weight","600");
+      text.setAttribute("font-size",String(7*(S.mapPinScale||1)*(vb[2]/SVG_W)));text.setAttribute("font-weight","600");
       text.setAttribute("fill",hasCos?"rgba(8,127,64,.9)":"rgba(100,116,139,.7)");
       text.setAttribute("pointer-events","none");
       text.textContent=abbr;
@@ -7285,7 +7514,7 @@ function renderMap(){
       var parts=stateData.split("|");
       var st=parts[0];
       if(zs&&st!==zs)return;
-      var center=US_STATE_CENTERS[st];if(!center)return;
+      var center=_mapCenter(st);if(!center)return;
       var color=grpColorMap[grp];
       var px=center[0],py=center[1];
       if(parts[1]&&parts[2]&&st!=="AK"&&st!=="HI"){
@@ -7364,6 +7593,37 @@ function renderMap(){
 
   var svgHold=document.createElement("div");svgHold.style.cssText="position:relative;";svgHold.appendChild(svgEl);
   if(zs){
+    // Move around and resize: drag to pan, wheel / double-click / buttons to zoom, slider for pin and label size.
+    var curVB=vb.slice();
+    var setVB=function(v){curVB=v;svgEl.setAttribute("viewBox",v.join(" "));S._mapVB=v;S._mapVBst=zs;};
+    var zoomAt=function(f,fx,fy){var w=curVB[2]*f,h=curVB[3]*f;if(w<25||w>1500)return;setVB([curVB[0]+fx*(curVB[2]-w),curVB[1]+fy*(curVB[3]-h),w,h]);};
+    svgEl.style.cursor="grab";svgEl.style.touchAction="none";
+    svgEl.addEventListener("wheel",function(e){e.preventDefault();var r=svgEl.getBoundingClientRect();zoomAt(e.deltaY<0?0.85:1/0.85,(e.clientX-r.left)/r.width,(e.clientY-r.top)/r.height);},{passive:false});
+    svgEl.addEventListener("dblclick",function(e){var r=svgEl.getBoundingClientRect();zoomAt(0.6,(e.clientX-r.left)/r.width,(e.clientY-r.top)/r.height);});
+    var drag=null,moved=false;
+    svgEl.addEventListener("pointerdown",function(e){if(e.button!==0)return;drag={x:e.clientX,y:e.clientY,vb:curVB.slice()};moved=false;});
+    svgEl.addEventListener("pointermove",function(e){
+      if(!drag)return;var dx=e.clientX-drag.x,dy=e.clientY-drag.y;
+      if(!moved){if(Math.hypot(dx,dy)<4)return;moved=true;try{svgEl.setPointerCapture(e.pointerId);}catch(x){}svgEl.style.cursor="grabbing";hideMapTT();}
+      var r=svgEl.getBoundingClientRect(),k=drag.vb[2]/r.width;
+      setVB([drag.vb[0]-dx*k,drag.vb[1]-dy*k,drag.vb[2],drag.vb[3]]);
+    });
+    var endDrag=function(){drag=null;svgEl.style.cursor="grab";};
+    svgEl.addEventListener("pointerup",endDrag);svgEl.addEventListener("pointercancel",endDrag);
+    svgEl.addEventListener("click",function(e){if(moved){e.stopPropagation();e.preventDefault();moved=false;}},true);   // a drag is not a click
+    var ctl=document.createElement("div");
+    ctl.style.cssText="position:absolute;left:12px;bottom:12px;display:flex;align-items:center;gap:6px;padding:6px 8px;border-radius:12px;background:var(--surf);box-shadow:0 2px 10px rgba(0,0,0,.2);font-size:11px;color:var(--tx2);";
+    var mk=function(t,title,fn){var b=document.createElement("button");b.type="button";b.textContent=t;b.title=title;b.style.cssText="min-width:30px;height:30px;padding:0 8px;border-radius:8px;border:1px solid var(--bd);background:var(--surf);color:var(--n6);font:inherit;font-size:15px;font-weight:800;cursor:pointer;";b.onclick=fn;ctl.appendChild(b);return b;};
+    mk("+","Zoom in",function(){zoomAt(0.75,.5,.5);});
+    mk("\u2212","Zoom out",function(){zoomAt(1/0.75,.5,.5);});
+    var rs=mk("Reset","Back to the whole state",function(){S._mapVB=null;S._mapVBst=null;renderMap();});rs.style.fontSize="11px";
+    var sl=document.createElement("label");sl.style.cssText="display:flex;align-items:center;gap:6px;margin-left:6px;";sl.appendChild(document.createTextNode("Pins & labels"));
+    var rg=document.createElement("input");rg.type="range";rg.min="50";rg.max="250";rg.step="10";rg.value=String(Math.round((S.mapPinScale||1)*100));rg.style.width="90px";
+    rg.onchange=function(){S.mapPinScale=parseInt(rg.value,10)/100;renderMap();};
+    sl.appendChild(rg);ctl.appendChild(sl);
+    svgHold.appendChild(ctl);
+  }
+  if(zs){
     var back=document.createElement("button");back.type="button";
     back.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" style="width:14px;height:14px"><path d="M15 6l-6 6 6 6"/></svg>All states';
     back.title="Back to the full map";
@@ -7376,6 +7636,12 @@ function renderMap(){
     svgHold.appendChild(crumb);
   }
   mapBox.appendChild(svgHold);
+  if(zs){
+    var cmpBtn=document.createElement("button");cmpBtn.type="button";cmpBtn.textContent="Compare "+(STATE_FULL[zs]||zs)+" with another state or region";
+    cmpBtn.style.cssText="margin-top:10px;font:inherit;font-size:12px;font-weight:700;padding:8px 16px;border:1.5px solid var(--n5);border-radius:18px;background:var(--surf);color:var(--n6);cursor:pointer";
+    cmpBtn.onclick=function(){S.regA="S:"+zs;if(S.regB==="S:"+zs)S.regB=null;_mapRegionCompare(document.getElementById("mapRegCmp"),targetGrps,STATE_FULL);var h=document.getElementById("mapRegCmp");if(h)h.scrollIntoView({behavior:"smooth",block:"start"});};
+    mapBox.appendChild(cmpBtn);
+  }
 
   // Legend (groups present in this view)
   if(S.group==="__NETWORK__"&&grpKeys.length>1){
@@ -7398,7 +7664,7 @@ function renderMap(){
   var psub=document.createElement("div");psub.style.cssText="font-size:11px;color:var(--tx3);margin-bottom:14px;line-height:1.5;";psub.textContent="Cities & states auto-fill from the Locations sheet in your uploaded Excel file. Override any company below if needed.";
   panel.appendChild(ptitle);panel.appendChild(psub);
 
-  var stateOpts=Object.keys(US_STATE_PATHS).sort();
+  var stateOpts=Object.keys(US_STATE_PATHS).sort().concat(Object.keys(CA_PATHS).sort());
   var coList=document.createElement("div");coList.style.cssText="display:flex;flex-direction:column;gap:6px;max-height:520px;overflow-y:auto;";
 
   targetGrps.forEach(function(grp){
@@ -7436,6 +7702,8 @@ function renderMap(){
 
   wrapper.appendChild(mapBox);wrapper.appendChild(panel);
   outer.appendChild(wrapper);
+  var regHost=document.createElement("div");regHost.id="mapRegCmp";outer.appendChild(regHost);
+  _mapRegionCompare(regHost,targetGrps,STATE_FULL);
 
   // Tooltip setup
   var tt=document.createElement("div");tt.id="usmap-tt";tt.className="usmap-tooltip";document.body.appendChild(tt);
@@ -8069,7 +8337,7 @@ function renderAddlMetrics(){
       "<div style='font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:var(--tx3);margin-bottom:8px'>"+label+dot+"</div>"+
       "<div style='font-family:inherit;font-size:22px;font-weight:800;color:"+(nd?"var(--tx4)":col)+"'>"+(nd?" - ":disp)+"</div>"+
       (note?"<div style='font-size:10px;color:var(--tx3);margin-top:4px'>"+note+"</div>":"")+
-      (grpDisp?"<div style='margin-top:10px;padding-top:8px;border-top:1px solid var(--bd2);display:flex;justify-content:space-between'><span style='font-size:10px;color:var(--tx3)'>Group avg</span><span style='font-family:inherit;font-size:12px;font-weight:700;color:var(--tx2)'>"+grpDisp+"</span></div>":"");
+      (grpDisp?"<div style='margin-top:10px;padding-top:8px;border-top:1px solid var(--bd2);display:flex;justify-content:space-between'><span style='font-size:10px;color:var(--tx3)'>Group typical (median)</span><span style='font-family:inherit;font-size:12px;font-weight:700;color:var(--tx2)'>"+grpDisp+"</span></div>":"");
     return card;
   }
   function amPendingCard(label,desc,needed){
@@ -8086,6 +8354,17 @@ function renderAddlMetrics(){
   function getLatestMetric(key){const md=gd&&gd.metrics&&gd.metrics[key];if(!md)return null;const lqv=lqCo(md,S.company)||lq(md);return lqv&&md[lqv]&&md[lqv].companies&&md[lqv].companies[S.company]!=null?md[lqv].companies[S.company]:null;}
   function getGrpAvgMetric(key){const md=gd&&gd.metrics&&gd.metrics[key];if(!md)return null;const lqv=lq(md);return lqv&&md[lqv]&&md[lqv].group_avg!=null?md[lqv].group_avg:null;}
   function grpAvg(arr){const v=arr.filter(x=>x!=null);return v.length?v.reduce((a,b)=>a+b)/v.length:null;}
+  // Group comparisons use the MEDIAN company, this quarter only, with impossible entries skipped
+  // (a plain average gets dragged around by one typo or one very large company).
+  function qk(q){try{return _quarterSortKey(q);}catch(e){return 0;}}
+  function med(a){a=a.filter(v=>v!=null&&isFinite(v)).sort((x,y)=>x-y);if(!a.length)return null;const m=a.length>>1;return a.length%2?a[m]:(a[m-1]+a[m])/2;}
+  function inr(v,lo,hi){return v!=null&&isFinite(v)&&v>=lo&&v<=hi?v:null;}
+  const _qc={};grpRecs.forEach(r=>{_qc[r.quarter]=(_qc[r.quarter]||0)+1;});
+  const _curQ=Object.keys(_qc).sort((a,b)=>(_qc[b]-_qc[a])||(qk(b)-qk(a)))[0]||"",_curK=qk(_curQ);
+  const peers=grpRecs.filter(r=>qk(r.quarter)>=_curK);
+  const peerCos=(gd&&gd.companies||[]).filter(c=>c!=="Average"&&c!=="Averages");
+  function peerMetric(key,lo,hi){const md=gd&&gd.metrics&&gd.metrics[key];if(!md)return null;return med(peerCos.map(c=>{const q=lqCo(md,c);if(!q||qk(q)<_curK)return null;return inr(md[q]&&md[q].companies?md[q].companies[c]:null,lo,hi);}));}
+  function peerDollar(pk,lo,hi){const ts=gd&&gd.metrics&&gd.metrics["Total Sales"],pm=gd&&gd.metrics&&gd.metrics[pk];if(!ts||!pm)return null;return med(peerCos.map(c=>{const q=lqCo(ts,c);if(!q||qk(q)<_curK)return null;const r=ts[q]&&ts[q].companies?ts[q].companies[c]:null,v=inr(pm[q]&&pm[q].companies?pm[q].companies[c]:null,lo,hi);return r>0&&v!=null?r*v:null;}));}
 
   // Find latest quarter in range with revenue data
   const qw=getQW();
@@ -8125,85 +8404,87 @@ function renderAddlMetrics(){
   const dvGrid=grid(3);
   const gpPct=latestQ?getCoVal("Gross Profit %",latestQ):null;
   const gpDollar=(rev!=null&&gpPct!=null)?rev*gpPct:null;
-  const grpGpDollar=(grpRev!=null&&getGrpVal("Gross Profit %",latestQ)!=null)?grpRev*getGrpVal("Gross Profit %",latestQ):null;
-  dvGrid.appendChild(amCard("Gross Profit $",gpDollar,gpDollar!=null?fv(gpDollar,"$"):null,null,"Revenue × Gross Profit %",grpGpDollar!=null?fv(grpGpDollar,"$")+" grp avg":" - "));
+  const grpGpDollar=peerDollar("Gross Profit %",.05,.95);
+  dvGrid.appendChild(amCard("Gross Profit $",gpDollar,gpDollar!=null?fv(gpDollar,"$"):null,null,"Revenue × Gross Profit %",grpGpDollar!=null?fv(grpGpDollar,"$")+" median":" - "));
 
   const dlPct=latestQ?getCoVal("Direct Labor %",latestQ):null;
   const dlDollar=(rev!=null&&dlPct!=null)?rev*dlPct:null;
-  const grpDlDollar=(grpRev!=null&&getGrpVal("Direct Labor %",latestQ)!=null)?grpRev*getGrpVal("Direct Labor %",latestQ):null;
-  dvGrid.appendChild(amCard("Direct Labor Cost $",dlDollar,dlDollar!=null?fv(dlDollar,"$"):null,null,"Revenue × Direct Labor %",grpDlDollar!=null?fv(grpDlDollar,"$")+" grp avg":" - "));
+  const grpDlDollar=peerDollar("Direct Labor %",.02,.9);
+  dvGrid.appendChild(amCard("Direct Labor Cost $",dlDollar,dlDollar!=null?fv(dlDollar,"$"):null,null,"Revenue × Direct Labor %",grpDlDollar!=null?fv(grpDlDollar,"$")+" median":" - "));
 
   const opPct=latestQ?getCoVal("Operating Expenses %",latestQ):null;
   const opDollar=(rev!=null&&opPct!=null)?rev*opPct:null;
-  const grpOpDollar=(grpRev!=null&&getGrpVal("Operating Expenses %",latestQ)!=null)?grpRev*getGrpVal("Operating Expenses %",latestQ):null;
-  dvGrid.appendChild(amCard("Overhead (OpEx) $",opDollar,opDollar!=null?fv(opDollar,"$"):null,null,"Revenue × OpEx %",grpOpDollar!=null?fv(grpOpDollar,"$")+" grp avg":" - "));
+  const grpOpDollar=peerDollar("Operating Expenses %",.02,.9);
+  dvGrid.appendChild(amCard("Overhead (OpEx) $",opDollar,opDollar!=null?fv(opDollar,"$"):null,null,"Revenue × OpEx %",grpOpDollar!=null?fv(grpOpDollar,"$")+" median":" - "));
   wrap.appendChild(dvGrid);
 
   // ── 3. Workforce (from submission + DB metrics) ───────────────────────────
   amSec("Workforce & Fleet","Latest submission + derived");
   const wfGrid=grid(3);
   const revTM=getLatestMetric("Revenue Per Team Member");
-  const grpRevTM=getGrpAvgMetric("Revenue Per Team Member");
+  const grpRevTM=peerMetric("Revenue Per Team Member",15000,600000);
   const revV=getLatestMetric("Revenue Per Vehicle");
-  const grpRevV=getGrpAvgMetric("Revenue Per Vehicle");
+  const grpRevV=peerMetric("Revenue Per Vehicle",15000,1000000);
   const revLatest=getLatestMetric("Total Sales");
   const grpRevLatest=getGrpAvgMetric("Total Sales");
 
   // Rev/TM is already TTM — show directly
-  wfGrid.appendChild(amCard("Revenue / Team Member",revTM,revTM!=null?fv(revTM,"$"):null,revTM!=null&&revTM>=120000,"Trailing 12-month - target $120K+",grpRevTM!=null?fv(grpRevTM,"$")+" grp":" - "));
+  wfGrid.appendChild(amCard("Revenue / Team Member",revTM,revTM!=null?fv(revTM,"$"):null,revTM!=null&&revTM>=120000,"Trailing 12-month - target $120K+",grpRevTM!=null?fv(grpRevTM,"$")+" median":" - "));
 
   // Rev/Vehicle is already TTM
-  wfGrid.appendChild(amCard("Revenue / Vehicle",revV,revV!=null?fv(revV,"$"):null,revV!=null&&revV>=200000,"Trailing 12-month - target $200K+",grpRevV!=null?fv(grpRevV,"$")+" grp":" - "));
+  wfGrid.appendChild(amCard("Revenue / Vehicle",revV,revV!=null?fv(revV,"$"):null,revV!=null&&revV>=200000,"Trailing 12-month - target $200K+",grpRevV!=null?fv(grpRevV,"$")+" median":" - "));
 
   // Implied team size from DB
   const impliedHC=(revLatest&&revTM&&revTM>0)?Math.round(revLatest/revTM):null;
-  const grpImpliedHC=(grpRevLatest&&grpRevTM&&grpRevTM>0)?Math.round(grpRevLatest/grpRevTM):null;
+  const grpImpliedHC=med(peers.map(r=>inr(r.tm_end,1,2000)));
   const submittedHC=rec&&rec.tm_end!=null?rec.tm_end:null;
   const hcDisplay=submittedHC!=null?submittedHC:impliedHC;
-  wfGrid.appendChild(amCard("Team Size",hcDisplay,hcDisplay!=null?hcDisplay+" people":null,null,submittedHC!=null?"End of quarter (submitted)":"Derived: Revenue ÷ Rev/TM",grpImpliedHC!=null?grpImpliedHC+" avg (est.)":" - "));
+  wfGrid.appendChild(amCard("Team Size",hcDisplay,hcDisplay!=null?hcDisplay+" people":null,null,submittedHC!=null?"End of quarter (submitted)":"Derived: Revenue ÷ Rev/TM",grpImpliedHC!=null?Math.round(grpImpliedHC)+" median":" - "));
 
   // Field headcount
   const fhc=rec&&rec.field_headcount!=null?rec.field_headcount:null;
   const ahc=rec&&rec.admin_count!=null?rec.admin_count:null;
-  const grpFhc=grpAvg(grpRecs.map(r=>r.field_headcount));
-  wfGrid.appendChild(amCard("Field Staff",fhc,fhc!=null?fhc+" people":null,null,ahc!=null?"Admin: "+ahc+(hcDisplay?" · "+(hcDisplay-ahc)+" field":""):"Field headcount from submission",grpFhc!=null?grpFhc.toFixed(0)+" avg":" - "));
+  const grpFhc=med(peers.map(r=>r.field_headcount>0?r.field_headcount:null));
+  wfGrid.appendChild(amCard("Field Staff",fhc,fhc!=null?fhc+" people":null,null,ahc!=null?"Admin: "+ahc+(hcDisplay?" · "+(hcDisplay-ahc)+" field":""):"Field headcount from submission",grpFhc!=null?grpFhc.toFixed(0)+" median":" - "));
 
   // Revenue per field employee
   const revPerField=(revLatest!=null&&fhc!=null&&fhc>0)?revLatest/fhc:null;
-  const grpRevPerField=grpAvg(grpRecs.map(r=>(r.total_sales&&r.field_headcount&&r.field_headcount>0)?r.total_sales/r.field_headcount:null));
-  wfGrid.appendChild(amCard("Revenue / Field Employee",revPerField,revPerField!=null?fv(revPerField,"$"):null,revPerField!=null&&revPerField>=150000,"TTM Revenue ÷ field headcount",null));
+  const grpRevPerField=med(peers.map(r=>(r.total_sales>0&&r.field_headcount>0)?inr(r.total_sales/r.field_headcount,20000,1000000):null));
+  wfGrid.appendChild(amCard("Revenue / Field Employee",revPerField,revPerField!=null?fv(revPerField,"$"):null,revPerField!=null&&revPerField>=150000,"TTM Revenue ÷ field headcount",grpRevPerField!=null?fv(grpRevPerField,"$")+" median":" - "));
 
   // Fleet
   const veh=rec&&rec.vehicles!=null?rec.vehicles:null;
   const impliedVeh=(revLatest&&revV&&revV>0)?Math.round(revLatest/revV):null;
   const vehDisplay=veh!=null?veh:impliedVeh;
-  const grpImpliedVeh=(grpRevLatest&&grpRevV&&grpRevV>0)?Math.round(grpRevLatest/grpRevV):null;
-  wfGrid.appendChild(amCard("Fleet Size",vehDisplay,vehDisplay!=null?vehDisplay+" vehicles":null,null,veh!=null?"Submitted":"Derived: Revenue ÷ Rev/Vehicle",grpImpliedVeh!=null?grpImpliedVeh+" avg (est.)":" - "));
+  const grpImpliedVeh=med(peers.map(r=>inr(r.vehicles,1,1000)));
+  wfGrid.appendChild(amCard("Fleet Size",vehDisplay,vehDisplay!=null?vehDisplay+" vehicles":null,null,veh!=null?"Submitted":"Derived: Revenue ÷ Rev/Vehicle",grpImpliedVeh!=null?Math.round(grpImpliedVeh)+" median":" - "));
 
   // Staff per vehicle
   const spv=(hcDisplay&&vehDisplay&&vehDisplay>0)?hcDisplay/vehDisplay:null;
-  const grpSpv=(grpImpliedHC&&grpImpliedVeh&&grpImpliedVeh>0)?grpImpliedHC/grpImpliedVeh:null;
-  wfGrid.appendChild(amCard("Staff per Vehicle",spv,spv!=null?spv.toFixed(1)+" : 1":null,null,"Team size ÷ fleet",grpSpv!=null?grpSpv.toFixed(1)+" grp avg":" - "));
+  const grpSpv=med(peers.map(r=>r.tm_end>0&&r.vehicles>0?inr(r.tm_end/r.vehicles,.2,10):null));
+  wfGrid.appendChild(amCard("Staff per Vehicle",spv,spv!=null?spv.toFixed(1)+" : 1":null,null,"Team size ÷ fleet",grpSpv!=null?grpSpv.toFixed(1)+" median":" - "));
   wrap.appendChild(wfGrid);
 
   // ── 4. Turnover ───────────────────────────────────────────────────────────
+  // The "Employee Turnover %" figure is a QUARTERLY rate (people who left that quarter), so it is
+  // shown as quarterly plus the yearly pace, never as a trailing-12-month number.
   const tmLeft=rec&&rec.tm_left!=null?rec.tm_left:null;
-  const turnRate=(tmLeft!=null&&hcDisplay&&hcDisplay>0)?tmLeft/hcDisplay:null;
-  const dbTurnRate=getLatestMetric("Employee Turnover %");
-  const grpTurnRate=getGrpAvgMetric("Employee Turnover %");
-  if(dbTurnRate!=null||turnRate!=null||tmLeft!=null){
+  const dbTurnRate=inr(getLatestMetric("Employee Turnover %"),0,1.5);
+  const subTurn=(tmLeft!=null&&hcDisplay&&hcDisplay>0)?tmLeft/hcDisplay:null;
+  const qTurn=dbTurnRate!=null?dbTurnRate:subTurn;
+  const grpTurnRate=peerMetric("Employee Turnover %",0,1);
+  if(qTurn!=null||tmLeft!=null){
     amSec("Turnover","Latest quarter");
     const trGrid=grid(3);
-    trGrid.appendChild(amCard("Quarterly Turnover Rate",turnRate,turnRate!=null?(turnRate*100).toFixed(1)+"%":null,turnRate!=null&&turnRate<0.05,"Annualizes to "+(turnRate!=null?(turnRate*4*100).toFixed(0)+"%":" - "),grpTurnRate!=null?(grpTurnRate*100).toFixed(1)+"% grp (TTM)":" - "));
+    trGrid.appendChild(amCard("Quarterly Turnover",qTurn,qTurn!=null?(qTurn*100).toFixed(1)+"%":null,qTurn!=null&&qTurn*4<0.2,"People who left this quarter ÷ team size",grpTurnRate!=null?(grpTurnRate*100).toFixed(1)+"% median":" - "));
+    trGrid.appendChild(amCard("Yearly Pace",qTurn,qTurn!=null?(qTurn*400).toFixed(0)+"% a year":null,qTurn!=null&&qTurn*4<0.2,"This quarter × 4 · target under 20% a year",grpTurnRate!=null?(grpTurnRate*400).toFixed(0)+"% median":" - "));
     trGrid.appendChild(amCard("Staff Left This Quarter",tmLeft,tmLeft!=null?tmLeft+" people":null,tmLeft!=null&&tmLeft===0,hcDisplay!=null?"Out of "+hcDisplay+" total":"From submission",null));
-    trGrid.appendChild(amCard("TTM Turnover Rate",dbTurnRate,dbTurnRate!=null?(dbTurnRate*100).toFixed(1)+"%":null,dbTurnRate!=null&&dbTurnRate<0.2,"Target <20% - from DB metric",grpTurnRate!=null?(grpTurnRate*100).toFixed(1)+"% grp avg":" - "));
     wrap.appendChild(trGrid);
   }
 
   // ── 5. Balance Sheet ──────────────────────────────────────────────────────
   const bsVals={cash:rec&&rec.cash!=null?rec.cash:null,ar:rec&&rec.ar!=null?rec.ar:null,ca:rec&&rec.current_assets!=null?rec.current_assets:null,ta:rec&&rec.total_assets!=null?rec.total_assets:null,tl:rec&&rec.total_liab!=null?rec.total_liab:null,oe:rec&&rec.owners_equity!=null?rec.owners_equity:null,wc:rec&&rec.working_capital!=null?rec.working_capital:null,de:rec&&rec.debt_to_equity!=null?rec.debt_to_equity:null,er:rec&&rec.equity_ratio!=null?rec.equity_ratio:null,t5:rec&&rec.top5_pct!=null?rec.top5_pct:null};
   // Derive what we can
-  if(bsVals.wc==null&&bsVals.ca!=null&&bsVals.tl!=null)bsVals.wc=bsVals.ca-bsVals.tl;
   if(bsVals.de==null&&bsVals.tl!=null&&bsVals.oe!=null&&bsVals.oe>0)bsVals.de=bsVals.tl/bsVals.oe;
   if(bsVals.er==null&&bsVals.oe!=null&&bsVals.ta!=null&&bsVals.ta>0)bsVals.er=bsVals.oe/bsVals.ta;
   const hasBsData=Object.values(bsVals).some(v=>v!=null);
@@ -8216,10 +8497,9 @@ function renderAddlMetrics(){
     if(bsVals.ta!=null)bsGrid.appendChild(amCard("Total Assets",bsVals.ta,fv(bsVals.ta,"$"),null,null,null));
     if(bsVals.tl!=null)bsGrid.appendChild(amCard("Total Liabilities",bsVals.tl,fv(bsVals.tl,"$"),null,null,null));
     if(bsVals.oe!=null)bsGrid.appendChild(amCard("Owner's Equity",bsVals.oe,fv(bsVals.oe,"$"),bsVals.oe>0,null,null));
-    if(bsVals.wc!=null)bsGrid.appendChild(amCard("Working Capital",bsVals.wc,fv(bsVals.wc,"$"),bsVals.wc>=0,"Current Assets − Liabilities - target ≥ $0",null));
-    if(bsVals.de!=null)bsGrid.appendChild(amCard("Debt / Equity",bsVals.de,bsVals.de.toFixed(2)+"x",bsVals.de<1.5,"Target < 1.5x",grpAvg(grpRecs.map(r=>r.debt_to_equity))!=null?grpAvg(grpRecs.map(r=>r.debt_to_equity)).toFixed(2)+"x grp":" - "));
-    if(bsVals.er!=null)bsGrid.appendChild(amCard("Equity Ratio",bsVals.er,(bsVals.er*100).toFixed(1)+"%",bsVals.er>0.4,"Target > 40%",grpAvg(grpRecs.map(r=>r.equity_ratio))!=null?(grpAvg(grpRecs.map(r=>r.equity_ratio))*100).toFixed(1)+"% grp":" - "));
-    if(bsVals.t5!=null)bsGrid.appendChild(amCard("Top-5 Client Concentration",bsVals.t5,(bsVals.t5*100).toFixed(0)+"% of revenue",bsVals.t5<0.3,"Target < 30% - above 30% = concentration risk",grpAvg(grpRecs.map(r=>r.top5_pct))!=null?(grpAvg(grpRecs.map(r=>r.top5_pct))*100).toFixed(0)+"% grp":" - "));
+    if(bsVals.de!=null)bsGrid.appendChild(amCard("Debt / Equity",bsVals.de,bsVals.de.toFixed(2)+"x",bsVals.de<1.5,"Target < 1.5x",med(peers.map(r=>(r.total_liab!=null&&r.owners_equity>0)?r.total_liab/r.owners_equity:null))!=null?med(peers.map(r=>(r.total_liab!=null&&r.owners_equity>0)?r.total_liab/r.owners_equity:null)).toFixed(2)+"x median":" - "));
+    if(bsVals.er!=null)bsGrid.appendChild(amCard("Equity Ratio",bsVals.er,(bsVals.er*100).toFixed(1)+"%",bsVals.er>0.4,"Target > 40%",med(peers.map(r=>(r.owners_equity!=null&&r.total_assets>0)?r.owners_equity/r.total_assets:null))!=null?(med(peers.map(r=>(r.owners_equity!=null&&r.total_assets>0)?r.owners_equity/r.total_assets:null))*100).toFixed(1)+"% median":" - "));
+    if(bsVals.t5!=null)bsGrid.appendChild(amCard("Top-5 Client Concentration",bsVals.t5,(bsVals.t5*100).toFixed(0)+"% of revenue",bsVals.t5<0.3,"Target < 30% - above 30% = concentration risk",med(peers.map(r=>r.top5_pct))!=null?(med(peers.map(r=>r.top5_pct))*100).toFixed(0)+"% median":" - "));
     wrap.appendChild(bsGrid);
   }
 
@@ -8229,20 +8509,22 @@ function renderAddlMetrics(){
   [{label:"Maintenance",wk:"maint_wage",bk:"maint_bill"},{label:"Construction",wk:"const_wage",bk:"const_bill"}].forEach(t=>{
     const w=rec?rec[t.wk]:null,b=rec?rec[t.bk]:null;
     const spread=(w!=null&&b!=null)?b-w:null;
-    const mult=(w&&b&&w>0)?b/w:null;
-    const avgMult=grpAvg(grpRecs.map(r=>(r[t.wk]&&r[t.bk]&&r[t.wk]>0)?r[t.bk]/r[t.wk]:null));
+    const okPair=(x,y)=>x>=8&&x<=75&&y>x*1.05&&y<=x*9;   // a believable wage, billed above it
+    const bad=w!=null&&b!=null&&!okPair(w,b);
+    const mult=(w&&b&&w>0&&!bad)?b/w:null;
+    const avgMult=med(peers.map(r=>okPair(r[t.wk],r[t.bk])?r[t.bk]/r[t.wk]:null));
     const card=document.createElement("div");card.className="card";card.style.padding="18px 20px";
     let html="<div style='display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:14px'>";
     html+="<div style='font-size:13px;font-weight:800;color:var(--tx2)'>"+t.label+"</div>";
     if(mult!=null){const mc=mult>=3?"var(--g6)":mult>=2?"var(--am)":"var(--re)";html+="<span style='font-size:12px;font-weight:700;padding:3px 9px;border-radius:6px;background:var(--surf2);color:"+mc+"'>"+mult.toFixed(2)+"x</span>";}
-    else html+="<span style='font-size:11px;color:var(--tx4)'>No data submitted</span>";
+    else html+="<span style='font-size:11px;color:"+(bad?"var(--am)":"var(--tx4)")+"'>"+(bad?"Check these rates":"No data submitted")+"</span>";
     html+="</div>";
     [{l:"Wage Rate",v:w},{l:"Billable Rate",v:b},{l:"Spread",v:spread}].forEach(r=>{
       html+="<div style='display:flex;justify-content:space-between;padding:7px 0;border-bottom:1px solid var(--bd2)'>";
       html+="<span style='font-size:11px;font-weight:600;color:var(--tx2)'>"+r.l+"</span>";
       html+="<span style='font-family:inherit;font-size:12px;font-weight:700;color:"+(r.v!=null?col:"var(--tx4)")+"'>"+(r.v!=null?"$"+r.v.toFixed(2)+"/hr":" - ")+"</span></div>";
     });
-    if(avgMult!=null)html+="<div style='margin-top:10px;font-size:10px;color:var(--tx3)'>Group avg multiplier: <strong style='color:var(--tx2)'>"+avgMult.toFixed(2)+"x</strong></div>";
+    if(avgMult!=null)html+="<div style='margin-top:10px;font-size:10px;color:var(--tx3)'>Group median multiplier: <strong style='color:var(--tx2)'>"+avgMult.toFixed(2)+"x</strong></div>";
     html+="<div style='font-size:9px;color:var(--tx4);margin-top:6px'>Target ≥ 2.5x. 3.0x+ is strong for Maintenance.</div>";
     card.innerHTML=html;lrGrid.appendChild(card);
   });
@@ -8277,11 +8559,20 @@ function renderNetAddlMetrics(){
     if(c==="Average"||c==="Averages")return;var k=String(c).trim().toLowerCase();if(seen[k])return;seen[k]=1;
     cos.push({co:c,g:g,gd:gd,rec:getFinRecord(c,g)});
   });});
-  var recs=cos.map(function(x){return x.rec;}).filter(Boolean);
+  // One quarter for everything: the quarter most companies submitted (or a newer one).
+  // Older leftovers are left out so a 2024 answer is never blended with this quarter's.
+  function qk(q){try{return _quarterSortKey(q);}catch(e){return 0;}}
+  var recsAll=cos.map(function(x){return x.rec;}).filter(Boolean);
+  var qCnt={};recsAll.forEach(function(r){qCnt[r.quarter]=(qCnt[r.quarter]||0)+1;});
+  var curQ=Object.keys(qCnt).sort(function(a,b){return (qCnt[b]-qCnt[a])||(qk(b)-qk(a));})[0]||"";
+  var curK=qk(curQ);
+  var recs=recsAll.filter(function(r){return qk(r.quarter)>=curK;});
+  var staleN=recsAll.length-recs.length;
   function nums(arr){return arr.filter(function(v){return v!=null&&isFinite(v);});}
+  function inr(v,lo,hi){return v!=null&&isFinite(v)&&v>=lo&&v<=hi?v:null;}   // keeps obvious typos (a $2,400/hr wage, 164% overhead) out
   function sum(a){return a.reduce(function(x,y){return x+y;},0);}
   function med(a){a=nums(a).slice().sort(function(x,y){return x-y;});if(!a.length)return null;var m=a.length>>1;return a.length%2?a[m]:(a[m-1]+a[m])/2;}
-  function lat(c,key){var md=c.gd.metrics&&c.gd.metrics[key];if(!md)return null;var q=lqCo(md,c.co);return q&&md[q]&&md[q].companies&&md[q].companies[c.co]!=null?md[q].companies[c.co]:null;}
+  function lat(c,key){var md=c.gd.metrics&&c.gd.metrics[key];if(!md)return null;var q=lqCo(md,c.co);if(!q||qk(q)<curK)return null;return md[q]&&md[q].companies&&md[q].companies[c.co]!=null?md[q].companies[c.co]:null;}
   function sec(t,sub){var d=document.createElement("div");d.className="stitle sg mb3";d.innerHTML=t+(sub?'<span style="font-size:9px;font-weight:400;color:var(--tx4);margin-left:6px">'+sub+"</span>":"");root.appendChild(d);}
   function grid(n){var g=document.createElement("div");g.className="g"+n+" mb4";root.appendChild(g);return g;}
   function card(g,label,disp,note){
@@ -8292,14 +8583,17 @@ function renderNetAddlMetrics(){
     g.appendChild(c);
   }
   var hd=document.createElement("div");hd.className="card mb4";hd.style.cssText="padding:14px 18px;font-size:12px;color:var(--tx2)";
-  hd.innerHTML="<strong>"+recs.length+"</strong> of "+cos.length+" companies in "+scopeLbl+" have a financial submission. Every figure below uses each company's latest submission; &ldquo;typical&rdquo; means the median company.";
+  hd.innerHTML="<strong>"+recs.length+"</strong> of "+cos.length+" companies in "+scopeLbl+" submitted "+curQ+" financials"+(staleN?" ("+staleN+" more only have an older submission and are left out)":"")+". Every figure below is "+curQ+" only; &ldquo;typical&rdquo; means the median company. Entries that clearly don&rsquo;t add up (typos, swapped or impossible numbers) are skipped, and each card shows how many companies it uses.";
   root.appendChild(hd);
   if(!recs.length){hd.innerHTML+="<div style='margin-top:8px;color:var(--tx3)'>No submissions to roll up yet.</div>";return;}
   // 1. Revenue mix
   var segDefs=[{k:"maint_rev",l:"Maintenance",c:"#272262"},{k:"const_rev",l:"Construction",c:"#006738"},{k:"snow_rev",l:"Snow",c:"#4697d1"},{k:"other_rev",l:"Other",c:"#58595b"}];
-  var mixRecs=recs.filter(function(r){return segDefs.some(function(sd){return r[sd.k]>0;});});
+  var mixAll=recs.filter(function(r){return segDefs.some(function(sd){return r[sd.k]>0;});});
+  // A split only counts when its pieces roughly add up to that company's own total sales.
+  var mixRecs=mixAll.filter(function(r){var t=sum(segDefs.map(function(x){return r[x.k]||0;})),T=r.total_sales;
+    if(!(T>0))return true;return t/T>=.6&&t/T<=1.4&&segDefs.every(function(x){return (r[x.k]||0)<=T*1.1;});});
   if(mixRecs.length){
-    sec("Revenue Mix by Division",mixRecs.length+" companies reported a split");
+    sec("Revenue Mix by Division",mixRecs.length+" companies with a split that adds up to their sales"+(mixAll.length-mixRecs.length?" · "+(mixAll.length-mixRecs.length)+" skipped (pieces don&rsquo;t match total sales)":""));
     var tot=sum(segDefs.map(function(sd){return sum(nums(mixRecs.map(function(r){return r[sd.k]||0;})));}));
     var mc=document.createElement("div");mc.className="card mb4";mc.style.padding="18px 20px";
     var h="<div style='display:flex;height:14px;border-radius:6px;overflow:hidden;margin-bottom:14px'>";
@@ -8313,55 +8607,60 @@ function renderNetAddlMetrics(){
     mc.innerHTML=h;root.appendChild(mc);
   }
   // 2. Dollar-value financials
-  var dv=cos.map(function(c){var md=c.gd.metrics;var q=md["Total Sales"]&&lqCo(md["Total Sales"],c.co);if(!q)return null;
+  var dv=cos.map(function(c){var md=c.gd.metrics;var q=md["Total Sales"]&&lqCo(md["Total Sales"],c.co);if(!q||qk(q)<curK)return null;
     function g(k){var m=md[k];return m&&m[q]&&m[q].companies&&m[q].companies[c.co]!=null?m[q].companies[c.co]:null;}
-    var rev=g("Total Sales"),gp=g("Gross Profit %"),dl=g("Direct Labor %"),ox=g("Operating Expenses %");
-    return rev!=null&&gp!=null&&dl!=null&&ox!=null?{rev:rev,gp:rev*gp,dl:rev*dl,ox:rev*ox}:null;}).filter(Boolean);
+    var rev=g("Total Sales");if(!(rev>0))return null;
+    return {rev:rev,gp:inr(g("Gross Profit %"),.05,.95),dl:inr(g("Direct Labor %"),.02,.9),ox:inr(g("Operating Expenses %"),.02,.9)};}).filter(Boolean);
   if(dv.length){
-    sec("Dollar-Value Financials","Revenue × P&L percentages, latest quarter of each company · "+dv.length+" companies");
+    sec("Dollar-Value Financials","Trailing-12-month revenue × P&L percentages · "+curQ+" · "+dv.length+" companies");
     var tr=sum(dv.map(function(x){return x.rev;})),g3=grid(4);
     card(g3,"Combined Revenue",fv(tr,"$"),"Typical company "+fv(med(dv.map(function(x){return x.rev;})),"$"));
-    card(g3,"Gross Profit $",fv(sum(dv.map(function(x){return x.gp;})),"$"),(sum(dv.map(function(x){return x.gp;}))/tr*100).toFixed(1)+"% of revenue");
-    card(g3,"Direct Labor Cost $",fv(sum(dv.map(function(x){return x.dl;})),"$"),(sum(dv.map(function(x){return x.dl;}))/tr*100).toFixed(1)+"% of revenue");
-    card(g3,"Overhead (OpEx) $",fv(sum(dv.map(function(x){return x.ox;})),"$"),(sum(dv.map(function(x){return x.ox;}))/tr*100).toFixed(1)+"% of revenue");
+    [["Gross Profit $","gp"],["Direct Labor Cost $","dl"],["Overhead (OpEx) $","ox"]].forEach(function(b){
+      var u=dv.filter(function(x){return x[b[1]]!=null;}),base=sum(u.map(function(x){return x.rev;}));
+      card(g3,b[0],u.length?fv(sum(u.map(function(x){return x.rev*x[b[1]];})),"$"):null,u.length?(sum(u.map(function(x){return x.rev*x[b[1]];}))/base*100).toFixed(1)+"% of revenue · "+u.length+" companies":null);});
   }
   // 3. Workforce & fleet
   sec("Workforce & Fleet","Latest submissions + metrics");
   var wf=grid(3);
-  var tmEnd=nums(recs.map(function(r){return r.tm_end;})),fh=nums(recs.map(function(r){return r.field_headcount;})),veh=nums(recs.map(function(r){return r.vehicles;}));
+  var tmEnd=nums(recs.map(function(r){return inr(r.tm_end,1,2000);})),fh=nums(recs.map(function(r){return r.field_headcount>0?r.field_headcount:null;})),veh=nums(recs.map(function(r){return inr(r.vehicles,1,1000);}));
   card(wf,"Total Team Size",tmEnd.length?sum(tmEnd).toLocaleString()+" people":null,tmEnd.length+" companies reported · typical "+(med(tmEnd)!=null?Math.round(med(tmEnd)):"-"));
   card(wf,"Field Staff",fh.length?sum(fh).toLocaleString()+" people":null,fh.length+" companies reported · typical "+(med(fh)!=null?Math.round(med(fh)):"-"));
   card(wf,"Fleet Size",veh.length?sum(veh).toLocaleString()+" vehicles":null,veh.length+" companies reported · typical "+(med(veh)!=null?Math.round(med(veh)):"-"));
-  var rtm=nums(cos.map(function(c){return lat(c,"Revenue Per Team Member");})),rv=nums(cos.map(function(c){return lat(c,"Revenue Per Vehicle");}));
-  card(wf,"Revenue / Team Member",med(rtm)!=null?fv(med(rtm),"$"):null,"Typical company · trailing 12 months · target $120K+");
-  card(wf,"Revenue / Vehicle",med(rv)!=null?fv(med(rv),"$"):null,"Typical company · trailing 12 months · target $200K+");
-  var spv=nums(recs.map(function(r){return r.tm_end&&r.vehicles>0?r.tm_end/r.vehicles:null;}));
+  var rtm=nums(cos.map(function(c){return inr(lat(c,"Revenue Per Team Member"),15000,600000);})),rv=nums(cos.map(function(c){return inr(lat(c,"Revenue Per Vehicle"),15000,1000000);}));
+  card(wf,"Revenue / Team Member",med(rtm)!=null?fv(med(rtm),"$"):null,"Typical company · trailing 12 months · target $120K+ · "+rtm.length+" companies");
+  card(wf,"Revenue / Vehicle",med(rv)!=null?fv(med(rv),"$"):null,"Typical company · trailing 12 months · target $200K+ · "+rv.length+" companies");
+  var spv=nums(recs.map(function(r){return r.tm_end>0&&r.vehicles>0?inr(r.tm_end/r.vehicles,.2,10):null;}));
   card(wf,"Staff per Vehicle",med(spv)!=null?med(spv).toFixed(1)+" : 1":null,"Typical company · team size ÷ fleet");
-  // 4. Turnover
-  var tt=nums(cos.map(function(c){return lat(c,"Employee Turnover %");})),left=nums(recs.map(function(r){return r.tm_left;}));
+  // 4. Turnover. The "Employee Turnover %" figure is a QUARTERLY rate (people who left that
+  // quarter), so it is shown as quarterly and as a yearly pace, never labelled trailing-12-months.
+  var tt=nums(cos.map(function(c){return inr(lat(c,"Employee Turnover %"),0,1);})),left=nums(recs.map(function(r){return inr(r.tm_left,0,1000);}));
   if(tt.length||left.length){
-    sec("Turnover","Latest");
-    var tg=grid(3);
-    card(tg,"Typical TTM Turnover",med(tt)!=null?(med(tt)*100).toFixed(1)+"%":null,"Median of "+tt.length+" companies · target under 20%");
-    card(tg,"Staff Who Left Last Quarter",left.length?sum(left).toLocaleString()+" people":null,left.length+" companies reported");
-    var qt=nums(recs.map(function(r){return r.tm_left!=null&&r.tm_end>0?r.tm_left/r.tm_end:null;}));
-    card(tg,"Typical Quarterly Turnover",med(qt)!=null?(med(qt)*100).toFixed(1)+"%":null,"Median company · annualizes to "+(med(qt)!=null?(med(qt)*400).toFixed(0)+"%":"-"));
+    sec("Turnover",curQ);
+    var tg=grid(3),qm=med(tt);
+    card(tg,"Typical Quarterly Turnover",qm!=null?(qm*100).toFixed(1)+"%":null,"Median of "+tt.length+" companies · about "+(qm!=null?(qm*400).toFixed(0)+"%":"-")+" a year at this pace");
+    card(tg,"Staff Who Left This Quarter",left.length?sum(left).toLocaleString()+" people":null,left.length+" companies reported");
+    var hi=tt.filter(function(v){return v*4>0.2;}).length;
+    card(tg,"Companies Above Target",tt.length?hi+" of "+tt.length:null,"Yearly pace over the 20% target ("+(tt.length?Math.round(hi/tt.length*100):0)+"%)");
   }
   // 5. Balance sheet
   recs.forEach(function(r){r._de=r.debt_to_equity!=null?r.debt_to_equity:(r.total_liab!=null&&r.owners_equity>0?r.total_liab/r.owners_equity:null);r._er=r.equity_ratio!=null?r.equity_ratio:(r.owners_equity!=null&&r.total_assets>0?r.owners_equity/r.total_assets:null);});
   var bs=[["Cash on Hand","cash","$"],["Accounts Receivable","ar","$"],["Current Assets","current_assets","$"],["Total Assets","total_assets","$"],["Total Liabilities","total_liab","$"],["Owner's Equity","owners_equity","$"],["Debt / Equity","_de","x"],["Equity Ratio","_er","%"],["Top-5 Client Concentration","top5_pct","%"]];
-  var bsHas=bs.filter(function(b){return nums(recs.map(function(r){return r[b[1]];})).length;});
+  var bsNeg={cash:1,owners_equity:1,_er:1,_de:1};
+  function bsVals(k){return nums(recs.map(function(r){var v=r[k];return v!=null&&(bsNeg[k]||v>0)?v:null;}));}
+  var bsHas=bs.filter(function(b){return bsVals(b[1]).length;});
   if(bsHas.length){
     sec("Balance Sheet","Typical (median) company · latest submissions");
     var bg=grid(3);
-    bsHas.forEach(function(b){var a=nums(recs.map(function(r){return r[b[1]];}));var m=med(a);
+    bsHas.forEach(function(b){var a=bsVals(b[1]);var m=med(a);
       var d=b[2]==="$"?fv(m,"$"):b[2]==="x"?m.toFixed(2)+"x":(m*100).toFixed(1)+"%";
-      card(bg,b[0],d,a.length+" companies reported");});
+      card(bg,b[0],d,a.length+" companies"+(b[1]==="_de"?" · skips negative equity":""));});
   }
   // 6. Labor rates
   var lrDone=false;
   [{label:"Maintenance",wk:"maint_wage",bk:"maint_bill"},{label:"Construction",wk:"const_wage",bk:"const_bill"}].forEach(function(t){
-    var w=nums(recs.map(function(r){return r[t.wk];})),b=nums(recs.map(function(r){return r[t.bk];})),mu=nums(recs.map(function(r){return r[t.wk]>0&&r[t.bk]?r[t.bk]/r[t.wk]:null;}));
+    // A pair only counts when the wage is a believable hourly rate and the billable rate is above it.
+    var ok2=recs.filter(function(r){var w=r[t.wk],b=r[t.bk];return w>=8&&w<=75&&b>w*1.05&&b<=w*9;});
+    var w=ok2.map(function(r){return r[t.wk];}),b=ok2.map(function(r){return r[t.bk];}),mu=ok2.map(function(r){return r[t.bk]/r[t.wk];});
     if(!mu.length)return;
     if(!lrDone){sec("Labor Rate Recovery","Billable vs. wage rate · typical company");lrDone=true;}
     var lg=grid(3);
@@ -8430,7 +8729,7 @@ function renderOverview(){
     const valDiv=document.createElement("div");valDiv.className="kval"+(m.f!=="$"?" sm":"");valDiv.textContent=fv(v,m.f);if(m.f==="$")valDiv.title=fvFull(v,m.f);card.appendChild(valDiv);
     const spDiv=document.createElement("div");spDiv.className="spwrap";const cnv=document.createElement("canvas");cnv.id=cid;spDiv.appendChild(cnv);card.appendChild(spDiv);
     const foot=document.createElement("div");foot.className="kfoot";
-    foot.innerHTML=`<span class="kavg">Grp: <strong class="gv">${fv(gavg,m.f)}</strong>${ok(aavg,m.f)?` &nbsp;ACE: <strong class="av">${fv(aavg,m.f)}</strong>`:""}</span>${qoq!=null?`<span class="kqoq" style="color:${_chgFlat(qoq,Math.abs(qoq).toFixed(1))?"var(--tx3)":qoqG?"var(--g6)":"var(--re)"}">${_chgArrow(qoq,Math.abs(qoq).toFixed(1))} ${Math.abs(qoq).toFixed(1)}%</span>`:""}`;
+    foot.innerHTML=`<span class="kavg">Grp${(lq(md)&&lqv!==lq(md))?" ("+lqv.replace(" 20","'")+")":""}: <strong class="gv">${fv(gavg,m.f)}</strong>${ok(aavg,m.f)?` &nbsp;ACE: <strong class="av">${fv(aavg,m.f)}</strong>`:""}</span>${qoq!=null?`<span class="kqoq" style="color:${_chgFlat(qoq,Math.abs(qoq).toFixed(1))?"var(--tx3)":qoqG?"var(--g6)":"var(--re)"}">${_chgArrow(qoq,Math.abs(qoq).toFixed(1))} ${Math.abs(qoq).toFixed(1)}%</span>`:""}`;
     card.appendChild(foot);
     const hint=document.createElement("div");hint.className="khint";hint.textContent="Click for full history";card.appendChild(hint);
     if(DEFS[m.k]){card.addEventListener('mouseenter',()=>showDef(m.k,card));card.addEventListener('mouseleave',hideDef);}
@@ -8540,17 +8839,62 @@ function buildGpaGrid(gd){
 }
 
 function _fcKey(title){return "fc_"+S.group+"_"+S.company+"_"+title.replace(/[^a-zA-Z0-9]/g,"_");}
-function _fcGet(title){try{return JSON.parse(localStorage.getItem(_fcKey(title)))||[];}catch(e){return [];}}
+// Comments on flags / tracked metrics. ACE staff (admins, facilitators): saved on the website with the
+// notes, so they persist for everyone on every device, and the name is ALWAYS the signed-in person
+// (the website sets it; it can't be typed). A company signed in to its own dashboard: saved in
+// this browser under the company's name.
+function _fcStaff(){return typeof _notesAllowed==="function"&&_notesAllowed();}
+function _fcMyName(){
+  if(_fcStaff()){
+    if(_facNotes&&_facNotes.me&&_facNotes.me.name)return _facNotes.me.name;
+    if(window.ACE_FACILITATOR&&window.ACE_FACILITATOR.name)return window.ACE_FACILITATOR.name;
+    return "";
+  }
+  try{var s=JSON.parse(sessionStorage.getItem(_AUTH_SESSION_KEY)||"null");if(s&&s.who&&s.who!=="ACE")return s.who;}catch(e){}
+  return "";
+}
+var _fcTried=false;
+function _fcEnsure(){
+  if(!_fcStaff()||_facNotes.list||_facNotes.busy||_fcTried)return;
+  _fcTried=true;
+  _notesLoad(true).then(function(){
+    if(!_facNotes.list)return;
+    try{if(S.group==="__NETWORK__")renderCurrentNetTab();else renderTab();}catch(e){}
+  });
+}
+function _fcGet(title){
+  if(_fcStaff()){
+    _fcEnsure();
+    var co=S.company==="__ALL__"?"*":S.company;
+    return (_facNotes.list||[]).filter(function(n){return n.ref===title&&n.group===S.group&&n.company===co;})
+      .slice().sort(function(a,b){return String(a.at).localeCompare(String(b.at));})
+      .map(function(n){return {id:n.id,text:n.text,name:n.author,ts:new Date(n.at).toLocaleString(),canDelete:!!n.canDelete};});
+  }
+  try{return JSON.parse(localStorage.getItem(_fcKey(title)))||[];}catch(e){return [];}
+}
 function _fcSave(title,arr){localStorage.setItem(_fcKey(title),JSON.stringify(arr));}
-function _fcAdd(title,text,name,targetId){
+async function _fcAdd(title,text,name,targetId){
+  if(_fcStaff()){
+    try{
+      await _notesCall("POST",{op:"add",group:S.group,company:(S.company==="__ALL__"?"*":S.company),text:text,ref:title});
+      await _notesLoad(true);
+    }catch(e){try{_aceSharedToast("Comment not saved: "+(e.message||e),true);}catch(x){alert(e.message||e);}}
+    _fcRefresh(title,targetId);return;
+  }
   var arr=_fcGet(title);
-  arr.push({text:text,name:name||"",ts:new Date().toLocaleString()});
+  arr.push({text:text,name:_fcMyName(),ts:new Date().toLocaleString()});
   _fcSave(title,arr);
-  if(name)localStorage.setItem("fc_last_name",name);
   _fcRefresh(title,targetId);
 }
-function _fcDel(title,idx,targetId){
-  var arr=_fcGet(title);arr.splice(idx,1);_fcSave(title,arr);
+async function _fcDel(title,idx,targetId){
+  var arr=_fcGet(title);
+  if(_fcStaff()){
+    var c=arr[idx];if(!c)return;
+    if(!confirm("Delete this comment? This can't be undone."))return;
+    try{await _notesCall("POST",{op:"delete",id:c.id});await _notesLoad(true);}catch(e){try{_aceSharedToast(e.message||String(e),true);}catch(x){alert(e.message||e);}}
+    _fcRefresh(title,targetId);return;
+  }
+  arr.splice(idx,1);_fcSave(title,arr);
   _fcRefresh(title,targetId);
 }
 function _fcRefresh(title,targetId){
@@ -8568,8 +8912,9 @@ function _fcRenderComments(flagEl,title,targetId){
     if(IS_EXPORTED){
       row.innerHTML=nameHtml+'<span class="fcomment-text">'+c.text.replace(/</g,"&lt;").replace(/>/g,"&gt;")+'</span><span class="fcomment-time">'+c.ts+'</span>';
     }else{
-      row.innerHTML=nameHtml+'<span class="fcomment-text">'+c.text.replace(/</g,"&lt;").replace(/>/g,"&gt;")+'</span><span class="fcomment-time">'+c.ts+'</span><span class="fcomment-del" title="Delete comment">&times;</span>';
-      row.querySelector(".fcomment-del").addEventListener("click",function(e){e.stopPropagation();_fcDel(title,i,targetId);});
+      var _canDel=c.canDelete!==false;
+      row.innerHTML=nameHtml+'<span class="fcomment-text">'+c.text.replace(/</g,"&lt;").replace(/>/g,"&gt;")+'</span><span class="fcomment-time">'+c.ts+'</span>'+(_canDel?'<span class="fcomment-del" title="Delete comment">&times;</span>':'');
+      if(_canDel)row.querySelector(".fcomment-del").addEventListener("click",function(e){e.stopPropagation();_fcDel(title,i,targetId);});
     }
     box.appendChild(row);
   });
@@ -8578,23 +8923,25 @@ function _fcRenderComments(flagEl,title,targetId){
 function _fcShowInput(flagEl,title,targetId){
   if(IS_EXPORTED)return;
   if(flagEl.querySelector(".fcinput-wrap"))return;
+  // Staff can comment only where they may write notes (a facilitator: their own groups; view-only sign-ins: nowhere).
+  if(_fcStaff()&&!_noteCanWrite(S.group)){try{_aceSharedToast(window.ACE_VIEWER?"This sign-in is view-only, so it can't add comments.":"You can add comments only on your own groups.",true);}catch(e){}return;}
   var w=document.createElement("div");w.className="fcinput-wrap";
-  var nameInp=document.createElement("input");nameInp.type="text";nameInp.className="fcinput-name";nameInp.placeholder="Your name";nameInp.value=localStorage.getItem("fc_last_name")||"";
+  var who=_fcMyName();
   var fields=document.createElement("div");fields.className="fcinput-fields";
+  var asLbl=document.createElement("div");asLbl.style.cssText="font-size:10px;color:var(--tx3);margin-bottom:4px";asLbl.textContent="Commenting as "+(who||"you");
   var inp=document.createElement("textarea");inp.className="fcinput";inp.placeholder="Add a comment...";inp.rows=1;
-  fields.appendChild(nameInp);fields.appendChild(inp);
+  fields.appendChild(asLbl);fields.appendChild(inp);
   var saveBtn=document.createElement("button");saveBtn.className="fcinput-btn";saveBtn.textContent="Save";
   var cancelBtn=document.createElement("button");cancelBtn.className="fcinput-cancel";cancelBtn.textContent="Cancel";
   w.appendChild(fields);w.appendChild(saveBtn);w.appendChild(cancelBtn);
   flagEl.querySelector(".fbody").appendChild(w);
-  if(nameInp.value){inp.focus();}else{nameInp.focus();}
+  inp.focus();
   function handleKey(e){if(e.key==="Enter"&&!e.shiftKey){e.preventDefault();doSave();}if(e.key==="Escape"){w.remove();}}
-  nameInp.addEventListener("keydown",handleKey);
   inp.addEventListener("keydown",handleKey);
   inp.addEventListener("input",function(){inp.style.height="auto";inp.style.height=Math.min(inp.scrollHeight,80)+"px";});
   saveBtn.addEventListener("click",function(e){e.stopPropagation();doSave();});
   cancelBtn.addEventListener("click",function(e){e.stopPropagation();w.remove();});
-  function doSave(){var t=inp.value.trim();if(!t)return;_fcAdd(title,t,nameInp.value.trim(),targetId);w.remove();}
+  function doSave(){var t=inp.value.trim();if(!t)return;saveBtn.disabled=true;_fcAdd(title,t,"",targetId);w.remove();}
 }
 
 // ══════════════════════════════════════
@@ -8716,16 +9063,20 @@ function renderFlags(gd,targetId){
     const recentQs=_recentDataQs(5).filter(q=>md[q]);let below=0,above=0,total=0;
     recentQs.forEach(q=>{const qv=md[q]?.companies?.[S.company];const qa=md[q]?.group_avg;if(ok(qv,m.f)&&ok(qa,m.f)){total++;if(m.hi?qv<qa:qv>qa)below++;else above++;}});
     const aboveNow=ok(avg,m.f)?(m.hi?v>avg:v<avg):null;const gap=ok(avg,m.f)?Math.abs((v-avg)/avg):0;
-    if(below>=Math.ceil(total*.8)&&total>=3){
+    // Wording states which way the NUMBER sits against the group average (OpEx 38% vs 36.9% is "above"),
+    // while the flag colour / tag says whether that is good or bad. Lower-is-better metrics get a reminder.
+    const dirW=good=>m.hi?(good?"above":"below"):(good?"below":"above");
+    const lowN=m.hi?"":" \u00b7 lower is better";
+    if(below>=Math.ceil(total*.8)&&total>=3&&aboveNow!==true){
       const vals=QQ.filter(q=>ok(md[q]?.companies?.[S.company],m.f)).slice(-4).map(q=>md[q].companies[S.company]);
       const improving=vals.length>=2&&(m.hi?vals[vals.length-1]>vals[0]:vals[vals.length-1]<vals[0]);
-      items.push({t:"fw",i:"!",mk:m.k,title:`${m.l} has been below group average ${below} of the last ${total} quarters`,body:`Current: ${fv(v,m.f)} vs group avg ${fv(avg,m.f)}${improving?" \u2014 trend is improving":" \u2014 needs attention"}`,tag:improving?"Improving":"Watch"});
-    }else if(above>=Math.ceil(total*.8)&&total>=3&&gap>0.10){
-      items.push({t:"fg",i:"+",mk:m.k,title:`${m.l} consistently outperforms the group`,body:`Above average ${above} of ${total} recent quarters \u00b7 ${fv(v,m.f)} vs ${fv(avg,m.f)}`});
+      items.push({t:"fw",i:"!",mk:m.k,title:`${m.l} has been ${dirW(false)} group average ${below} of the last ${total} quarters`,body:`Current (${lqv}): ${fv(v,m.f)} vs group avg ${fv(avg,m.f)}${lowN}${improving?" \u2014 trend is improving":" \u2014 needs attention"}`,tag:improving?"Improving":"Watch"});
+    }else if(above>=Math.ceil(total*.8)&&total>=3&&gap>0.10&&aboveNow===true){
+      items.push({t:"fg",i:"+",mk:m.k,title:`${m.l} has been ${dirW(true)} group average ${above} of the last ${total} quarters`,body:`Better than the group \u00b7 ${lqv}: ${fv(v,m.f)} vs group avg ${fv(avg,m.f)}${lowN}`});
     }else if(aboveNow===false&&gap>0.15){
-      items.push({t:"fa",i:"!",mk:m.k,title:`${m.l} is ${(gap*100).toFixed(0)}% below group average this quarter`,body:`Your value: ${fv(v,m.f)} \u00b7 Group average: ${fv(avg,m.f)}`});
+      items.push({t:"fa",i:"!",mk:m.k,title:`${m.l} is ${(gap*100).toFixed(0)}% ${dirW(false)} group average this quarter`,body:`${lqv} \u00b7 Your value: ${fv(v,m.f)} \u00b7 Group average: ${fv(avg,m.f)}${lowN}`});
     }else if(aboveNow===true&&gap>0.20){
-      items.push({t:"fg",i:"+",mk:m.k,title:`${m.l} is ${(gap*100).toFixed(0)}% above group average`,body:`Your value: ${fv(v,m.f)} \u00b7 Group average: ${fv(avg,m.f)}`});
+      items.push({t:"fg",i:"+",mk:m.k,title:`${m.l} is ${(gap*100).toFixed(0)}% ${dirW(true)} group average`,body:`${lqv} \u00b7 Your value: ${fv(v,m.f)} \u00b7 Group average: ${fv(avg,m.f)}${lowN}`});
     }
     if(ok(aavg,m.f)){const aceGap=Math.abs((v-aavg)/aavg);const aboveAce=m.hi?v>aavg:v<aavg;if(aboveAce&&aceGap>0.20&&(!aboveNow||gap<0.05))items.push({t:"fi",i:"i",mk:m.k,title:`${m.l} beats the ACE Network average by ${(aceGap*100).toFixed(0)}%`,body:`Your value: ${fv(v,m.f)} \u00b7 ACE Network avg: ${fv(aavg,m.f)}`});}
   });
@@ -8745,9 +9096,9 @@ function renderFlags(gd,targetId){
     const gap=hasAvg?Math.abs((v-avg)/avg):0;
     const above=hasAvg?(m.hi?v>avg:v<avg):null;
     if(above===true){
-      trackedExtra.push({t:"fg",i:"+",mk,title:`${m.l} is ${(gap*100).toFixed(0)}% above group average`,body:`Your value: ${fv(v,m.f)} \u00b7 Group average: ${fv(avg,m.f)}`});
+      trackedExtra.push({t:"fg",i:"+",mk,title:`${m.l} is ${(gap*100).toFixed(0)}% ${m.hi?"above":"below"} group average`,body:`${lqv} \u00b7 Your value: ${fv(v,m.f)} \u00b7 Group average: ${fv(avg,m.f)}${m.hi?"":" \u00b7 lower is better"}`});
     }else if(above===false){
-      trackedExtra.push({t:"fa",i:"!",mk,title:`${m.l} is ${(gap*100).toFixed(0)}% below group average`,body:`Your value: ${fv(v,m.f)} \u00b7 Group average: ${fv(avg,m.f)}`});
+      trackedExtra.push({t:"fa",i:"!",mk,title:`${m.l} is ${(gap*100).toFixed(0)}% ${m.hi?"below":"above"} group average`,body:`${lqv} \u00b7 Your value: ${fv(v,m.f)} \u00b7 Group average: ${fv(avg,m.f)}${m.hi?"":" \u00b7 lower is better"}`});
     }else{
       trackedExtra.push({t:"fi",i:"i",mk,title:`${m.l} \u2014 current value`,body:`Current: ${fv(v,m.f)}`});
     }
@@ -8964,10 +9315,10 @@ function renderGroupCompanyInsights(grpName,overlay){
       var outHi=coVals.filter(function(x){var gap=Math.abs((x.cur-grpAvg)/grpAvg);return gap>0.20&&(m.hi?x.cur>grpAvg:x.cur<grpAvg);});
       var outLo=coVals.filter(function(x){var gap=Math.abs((x.cur-grpAvg)/grpAvg);return gap>0.20&&(m.hi?x.cur<grpAvg:x.cur>grpAvg);});
       if(outHi.length){
-        items.push({t:"fg",i:"+",mk:m.k,key:"outHi_"+m.k,title:outHi.map(function(x){return x.co;}).join(", ")+" leading the group in "+m.l,body:"Above group avg ("+fv(grpAvg,m.f)+") by 20%+"});
+        items.push({t:"fg",i:"+",mk:m.k,key:"outHi_"+m.k,title:outHi.map(function(x){return x.co;}).join(", ")+" leading the group in "+m.l,body:(m.hi?"Above":"Below")+" group avg ("+fv(grpAvg,m.f)+", "+lqv+") by 20%+"+(m.hi?"":" \u00b7 lower is better")});
       }
       if(outLo.length){
-        items.push({t:"fa",i:"!",mk:m.k,key:"outLo_"+m.k,title:outLo.map(function(x){return x.co;}).join(", ")+" trailing the group in "+m.l,body:"Below group avg ("+fv(grpAvg,m.f)+") by 20%+ - may need attention"});
+        items.push({t:"fa",i:"!",mk:m.k,key:"outLo_"+m.k,title:outLo.map(function(x){return x.co;}).join(", ")+" trailing the group in "+m.l,body:(m.hi?"Below":"Above")+" group avg ("+fv(grpAvg,m.f)+", "+lqv+") by 20%+"+(m.hi?"":" \u00b7 lower is better")+" - may need attention"});
       }
     }
 
@@ -9459,14 +9810,14 @@ function renderBenchmarks(){
   const ctSub=ctEl.nextElementSibling;if(ctSub)ctSub.textContent=S.benchChartView==="peer"?"Your company highlighted \u00b7 peers anonymised":"All group averages \u00b7 your group highlighted";
   const exclList=(getExclusions()[S.group]||{})[m.k]||[];
   const entries=cos.map(co=>({co,val:qd?.companies?.[co]})).filter(e=>ok(e.val,m.f));
-  const activeEntries=entries.filter(e=>exclList.indexOf(e.co)===-1).sort((a,b)=>m.hi?b.val-a.val:a.val-b.val);
-  const exclEntries=entries.filter(e=>exclList.indexOf(e.co)!==-1).sort((a,b)=>m.hi?b.val-a.val:a.val-b.val);
+  const activeEntries=entries.filter(e=>!_exclHas(exclList,e.co,lqv)).sort((a,b)=>m.hi?b.val-a.val:a.val-b.val);
+  const exclEntries=entries.filter(e=>_exclHas(exclList,e.co,lqv)).sort((a,b)=>m.hi?b.val-a.val:a.val-b.val);
   const allEntries=[...activeEntries,...exclEntries];
   const maxV=Math.max(...(activeEntries.length?activeEntries.map(e=>Math.abs(e.val)):[1]))||1;
   const rl=document.getElementById("rankList");rl.innerHTML="";
   var _exclSepAdded=false;
   allEntries.forEach(function(e){
-    const excl=exclList.indexOf(e.co)!==-1;
+    const excl=_exclHas(exclList,e.co,lqv);
     if(excl&&!_exclSepAdded){_exclSepAdded=true;const sep=document.createElement("div");sep.className="rexcl-sep";sep.textContent="Excluded from avg";rl.appendChild(sep);}
     const rank=excl?"–":(activeEntries.indexOf(e)+1);
     const isSel=e.co===S.company;const bw=(Math.abs(e.val)/maxV*100);
@@ -9481,10 +9832,12 @@ function renderBenchmarks(){
     btn.className="rexcl-btn";btn.title=excl?"Include in group avg":"Exclude from group avg";btn.textContent=excl?"Restore":"Exclude";
     const _g=S.group,_m=m.k,_c=e.co;
     btn.addEventListener("click",function(ev){ev.stopPropagation();toggleExclusion(_g,_m,_c);renderBenchmarks();});
-    row.appendChild(btn);rl.appendChild(row);
+    if(_aceMaster())row.appendChild(btn);
+    rl.appendChild(row);
   });
   const exclCount=exclList.length;
   const raEl=document.getElementById("rankAvg");
+  setTimeout(function(){var el=document.getElementById("rankAvg");if(el&&_aceMaster()&&!el.querySelector(".avgMgrBtn")){var mb=document.createElement("button");mb.type="button";mb.className="avgMgrBtn";mb.textContent="Manage averages\u2026";mb.title="Hide numbers (this quarter or any past quarter) from the group and ACE averages";mb.style.cssText="margin-left:10px;font:inherit;font-size:10px;font-weight:700;padding:3px 10px;border-radius:12px;border:1.5px solid var(--n5);background:var(--surf);color:var(--n6);cursor:pointer";mb.onclick=function(){openAvgManager(S.group,m.k);};el.appendChild(mb);}},0);
   if(ok(qd?.group_avg,m.f)){
     var raHtml=`Group avg: <strong style="color:var(--n6)">${fv(qd.group_avg,m.f)}</strong>`;
     if(ok(DB.ace_averages[m.k]?.[lqv],m.f))raHtml+=` &nbsp;&middot;&nbsp; ACE avg: <strong style="color:var(--g6)">${fv(DB.ace_averages[m.k][lqv],m.f)}</strong>`;
@@ -9499,7 +9852,7 @@ function renderBenchmarks(){
       clrBtn.style.cssText="background:none;border:none;cursor:pointer;color:var(--re);font-size:10px;padding:0;font-weight:600;vertical-align:baseline";
       const _g=S.group,_m=m.k;
       clrBtn.addEventListener("click",function(){clearMetricExclusions(_g,_m);renderBenchmarks();});
-      exclNote.appendChild(clrBtn);
+      if(_aceMaster())exclNote.appendChild(clrBtn);
       raEl.appendChild(exclNote);
     }
   }else{raEl.innerHTML="";}
@@ -9598,7 +9951,8 @@ function bandForRevenue(rev){
 
 // ── Service Type mix (from FINANCIAL_DATA revenue breakdown) ─────────────────
 var SERVICE_TYPE_OPTS=['Maintenance','Snow','Construction','Other'];
-var SVC_COLORS={Maintenance:'#006738',Snow:'#3b82f6',Construction:'#c47a3a',Other:'#8b6bbf'};
+// Same colours as the revenue-mix bars everywhere else: Maintenance navy, Construction green, Snow light blue, Other grey.
+var SVC_COLORS={Maintenance:'#272262',Snow:'#4697d1',Construction:'#006738',Other:'#58595b'};
 var SVC_KEYS={Maintenance:'maint_rev',Snow:'snow_rev',Construction:'const_rev',Other:'other_rev'};
 
 // Returns pct (0–1) of total_sales for the given service type, or null if no data
@@ -10251,7 +10605,7 @@ function _finRecs(){
       var v=k?_finNum(r.data[k],f==="other_rev"):null;
       rec[f]=v;if(v!=null&&/_rev$|total_sales/.test(f))any=true;
     });
-    if(rec.tm_end!=null&&rec.admin_count!=null&&rec.tm_end>=rec.admin_count)rec.field_headcount=rec.tm_end-rec.admin_count;
+    if(rec.tm_end!=null&&rec.admin_count!=null&&rec.tm_end>rec.admin_count)rec.field_headcount=rec.tm_end-rec.admin_count;
     if(any)recs.push(rec);
   });
   _finRecsCache={key:key,recs:recs};
@@ -12598,7 +12952,7 @@ function renderNetOwnerEco(){
     var allRecs=_finRecs;
     sec('Revenue Mix - Network Average','sg','Based on submitted financial records · '+_finQ);
     if(!allRecs.length)return;
-    var segDefs=[{k:'maint_rev',l:'Maintenance',c:'#272262'},{k:'const_rev',l:'Construction',c:'#006738'},{k:'snow_rev',l:'Snow',c:'#5878a0'},{k:'other_rev',l:'Other',c:'#a0b8c8'}];
+    var segDefs=[{k:'maint_rev',l:'Maintenance',c:'#272262'},{k:'const_rev',l:'Construction',c:'#006738'},{k:'snow_rev',l:'Snow',c:'#4697d1'},{k:'other_rev',l:'Other',c:'#58595b'}];
     // Network-wide totals from all records
     var netTotals={};segDefs.forEach(function(s){var vs=allRecs.map(function(r){return r[s.k];}).filter(function(v){return v&&v>0;});netTotals[s.k]=vs.length?vs.reduce(function(a,b){return a+b;},0):0;});
     var grandTotal=segDefs.reduce(function(a,s){return a+netTotals[s.k];},0);
@@ -13045,6 +13399,22 @@ function renderNetCoCompare(){
   var vsCell=document.createElement("div");vsCell.style.cssText="text-align:center;font-size:15px;font-weight:800;color:var(--tx3)";vsCell.textContent="vs";pickerRow.appendChild(vsCell);
   pickerRow.appendChild(makePicker("cmpCoB",GREEN,"Company B"));
   root.appendChild(pickerRow);
+  // One-click shortcut: a company vs. its own group's average as a whole.
+  (function(){
+    var chips=document.createElement("div");chips.style.cssText="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:-14px 0 22px;font-size:11px;color:var(--tx3)";
+    var any=false;
+    [["cmpCoA","cmpCoB"],["cmpCoB","cmpCoA"]].forEach(function(p){
+      var co=S[p[0]],other=S[p[1]];if(!co||isGrpSel(co)||!coGrpMap[co])return;
+      var gk="__GRP__:"+coGrpMap[co].group;if(other===gk||!DB.groups[coGrpMap[co].group])return;
+      any=true;
+      var btn=document.createElement("button");btn.type="button";
+      btn.style.cssText="font-size:11px;font-weight:700;padding:5px 12px;border:1.5px solid var(--n5);border-radius:14px;background:var(--surf);color:var(--n6);cursor:pointer";
+      btn.textContent="Compare "+co+" to the ACE "+coGrpMap[co].group+" average";
+      btn.onclick=function(){S[p[1]]=gk;renderNetCoCompare();};
+      chips.appendChild(btn);
+    });
+    if(any){var lb=document.createElement("span");lb.textContent="Quick compare:";chips.insertBefore(lb,chips.firstChild);root.appendChild(chips);}
+  })();
 
   // ── Blank state ──
   var coA=S.cmpCoA,coB=S.cmpCoB;
@@ -13052,7 +13422,7 @@ function renderNetCoCompare(){
   if(!xA||!xB){
     var blank=document.createElement("div");
     blank.style.cssText="text-align:center;padding:64px 20px;color:var(--tx4)";
-    blank.innerHTML='<div style="font-size:28px;opacity:.25;margin-bottom:14px">⇄</div><div style="font-size:13px">Select two companies above to compare</div>';
+    blank.innerHTML='<div style="font-size:28px;opacity:.25;margin-bottom:14px">⇄</div><div style="font-size:13px">Pick two companies, or a company and a group average (groups are at the top of each list)</div>';
     root.appendChild(blank);return;
   }
   if(coA===coB){
@@ -13245,6 +13615,57 @@ function renderNetCoCompare(){
   }
   tbl.innerHTML=thead+'<tbody>'+rows+'</tbody>';
   tableWrap.appendChild(tbl);
+
+  // ── Revenue mix ── how each side's revenue splits across Maintenance / Construction / Snow / Other.
+  // A company shows its own latest split; a group shows the combined split of the companies in it
+  // (this quarter's submissions only, skipping splits that don't add up to the company's own sales).
+  (function(){
+    var segDefs=[{k:"maint_rev",l:"Maintenance",c:"#272262"},{k:"const_rev",l:"Construction",c:"#006738"},{k:"snow_rev",l:"Snow",c:"#4697d1"},{k:"other_rev",l:"Other",c:"#58595b"}];
+    function qk(q){try{return _quarterSortKey(q);}catch(e){return 0;}}
+    function sum(a){return a.reduce(function(x,y){return x+y;},0);}
+    function mixOf(x){
+      var recs;
+      if(x.isGroup){recs=getGrpRecs(x.group)||[];}else{var r0=getFinRecord(x.company,x.group);recs=r0?[r0]:[];}
+      if(x.isGroup){
+        var cnt={};recs.forEach(function(r){cnt[r.quarter]=(cnt[r.quarter]||0)+1;});
+        var cq=Object.keys(cnt).sort(function(p,q){return (cnt[q]-cnt[p])||(qk(q)-qk(p));})[0]||"",ck=qk(cq);
+        recs=recs.filter(function(r){return qk(r.quarter)>=ck;});
+      }
+      var good=recs.filter(function(r){var t=sum(segDefs.map(function(d){return r[d.k]||0;})),T=r.total_sales;
+        if(!(t>0))return false;if(!(T>0))return true;return t/T>=.6&&t/T<=1.4&&segDefs.every(function(d){return (r[d.k]||0)<=T*1.1;});});
+      var tot={},all=0;segDefs.forEach(function(d){tot[d.k]=sum(good.map(function(r){return r[d.k]||0;}));all+=tot[d.k];});
+      return {n:good.length,of:recs.length,tot:tot,all:all,q:good.length&&!x.isGroup?good[0].quarter:""};
+    }
+    var mA=mixOf(xA),mB=mixOf(xB);
+    var hdr=document.createElement("div");hdr.className="stitle sp mb3";hdr.style.marginTop="28px";
+    hdr.innerHTML='Revenue Mix <span style="font-size:9px;font-weight:400;color:var(--tx4)">how revenue splits by division · trailing twelve months · latest submissions</span>';
+    root.appendChild(hdr);
+    var card=document.createElement("div");card.className="card";card.style.cssText="padding:18px 20px;margin-bottom:8px";
+    if(!mA.all&&!mB.all){card.innerHTML='<div style="font-size:12px;color:var(--tx4)">No revenue split has been submitted for either side yet.</div>';root.appendChild(card);return;}
+    function bar(m,name,color,sub){
+      var h='<div style="margin-bottom:16px"><div style="display:flex;justify-content:space-between;align-items:baseline;margin-bottom:6px"><span style="font-size:12px;font-weight:800;color:'+color+'">'+name+'</span><span style="font-size:10px;color:var(--tx4)">'+sub+'</span></div>';
+      if(!m.all)return h+'<div style="font-size:11px;color:var(--tx4);font-style:italic">No split submitted</div></div>';
+      h+='<div style="display:flex;height:22px;border-radius:6px;overflow:hidden">';
+      segDefs.forEach(function(d){var v=m.tot[d.k];if(!v)return;var p=v/m.all*100;h+='<div title="'+d.l+' '+p.toFixed(1)+'%" style="width:'+p+'%;background:'+d.c+';display:flex;align-items:center;justify-content:center"><span style="font-size:10px;font-weight:700;color:#fff">'+(p>=7?p.toFixed(0)+"%":"")+'</span></div>';});
+      return h+'</div></div>';
+    }
+    var nmA=xA.displayName,nmB=xB.displayName;
+    var subA=xA.isGroup?(mA.n+" of "+mA.of+" companies · combined"):("ACE "+xA.group+(mA.q?" · "+mA.q:""));
+    var subB=xB.isGroup?(mB.n+" of "+mB.of+" companies · combined"):("ACE "+xB.group+(mB.q?" · "+mB.q:""));
+    var h=bar(mA,nmA,NAVY,subA)+bar(mB,nmB,GREEN,subB);
+    h+='<table class="cmptbl" style="width:100%;margin-top:4px"><thead><tr><th style="text-align:left;font-size:9px;font-weight:700;color:var(--tx3)">Division</th>'
+      +'<th style="text-align:right;color:'+NAVY+'">'+nmA+'</th><th style="text-align:right;color:'+GREEN+'">'+nmB+'</th><th style="text-align:right;color:var(--tx3)">Difference</th></tr></thead><tbody>';
+    segDefs.forEach(function(d){
+      var pa=mA.all?mA.tot[d.k]/mA.all*100:null,pb=mB.all?mB.tot[d.k]/mB.all*100:null;
+      if(!(pa>0)&&!(pb>0))return;
+      var diff=(pa!=null&&pb!=null)?pa-pb:null;
+      h+='<tr><td style="font-size:12px;font-weight:600;color:var(--tx2)"><span style="display:inline-block;width:10px;height:10px;border-radius:2px;background:'+d.c+';margin-right:8px;vertical-align:middle"></span>'+d.l+'</td>'
+        +'<td style="text-align:right;font-size:12px">'+(pa!=null?pa.toFixed(1)+"%":" - ")+'</td><td style="text-align:right;font-size:12px">'+(pb!=null?pb.toFixed(1)+"%":" - ")+'</td>'
+        +'<td style="text-align:right;font-size:12px;color:var(--tx3)">'+(diff!=null?(diff>=0?"+":"\u2212")+Math.abs(diff).toFixed(1)+" pts":" - ")+'</td></tr>';
+    });
+    h+='</tbody></table>';
+    card.innerHTML=h;root.appendChild(card);
+  })();
 
   // ── Trend Charts ──
   var chartHdr=document.createElement("div");chartHdr.className="stitle sp mb3";chartHdr.style.marginTop="28px";
@@ -18158,7 +18579,7 @@ function _renderFacNotes(){
     }
     if(_facNotes.err){h+='<div style="font-size:12px;color:var(--re);padding:6px 0">'+_noteEsc(_facNotes.err)+'</div>';card.innerHTML=h;return;}
     if(!_facNotes.list){h+='<div style="font-size:12px;color:var(--tx3);padding:6px 0">Loading notes…</div>';card.innerHTML=h;return;}
-    var mine=_facNotes.list.filter(function(n){return n.group===grp&&n.company===key;});
+    var mine=_facNotes.list.filter(function(n){return !n.ref&&n.group===grp&&n.company===key;});
     if(_noteCanWrite(grp)){
       h+='<textarea id="facNoteText" rows="3" maxlength="4000" placeholder="Add a note for '+(key==="*"?"this group":_noteEsc(S.company))+'…" style="width:100%;box-sizing:border-box;font:inherit;font-size:12px;padding:8px 10px;border:1px solid var(--bd);border-radius:8px;background:var(--surf);color:var(--tx1);resize:vertical"></textarea>'
         +(key!=="*"?'<label style="display:flex;gap:6px;align-items:center;font-size:11px;color:var(--tx2);margin-top:6px;cursor:pointer"><input type="checkbox" id="facNoteVis"> Also show this to <b>'+_noteEsc(coDisp?coDisp(S.company):S.company)+'</b> as a message at the top of their dashboard (otherwise it stays private to ACE staff)</label>':'')
@@ -18234,6 +18655,7 @@ function _authCompanyFor(who,grp){
   return match;
 }
 function _authEnter(who,grp){
+  setTimeout(function(){_exclPull();},400);
   var gate=document.getElementById('loginGate');
   var _vw=false,_ss2=null;try{var _ss=JSON.parse(sessionStorage.getItem(_AUTH_SESSION_KEY)||"null");_ss2=_ss;_vw=!!(_ss&&_isViewerHash(_ss.h));window.ACE_FACILITATOR=(who==="ACE"&&_ss&&_facByHash(_ss.h,_ss.u))||null;}catch(e){}
   window.ACE_VIEWER=(who==="ACE")&&_vw;
