@@ -537,10 +537,15 @@ body.mobile-lock .tr{display:none;}
 .pill.active{font-weight:700;}
 
 /* TABS */
-#tabs{background:var(--surf);border-bottom:2px solid var(--bd);padding:0 24px;display:flex;flex-shrink:0;overflow-x:auto;position:sticky;top:52px;z-index:150;scrollbar-width:thin;scrollbar-color:var(--bd) transparent;}
-#tabs::-webkit-scrollbar{height:4px;}
+#tabs{background:var(--surf);border-bottom:2px solid var(--bd);padding:0 24px;display:flex;flex-shrink:0;overflow-x:auto;position:sticky;top:52px;z-index:150;scrollbar-width:thin;scrollbar-color:var(--n5) transparent;}
+.tabarr{position:sticky;flex:0 0 auto;width:30px;border:0;padding:0;cursor:pointer;font-size:22px;font-weight:600;line-height:1;color:var(--n6);background:var(--surf2);z-index:3;display:none;align-items:center;justify-content:center;font-family:inherit;}
+.tabarr:hover{background:var(--n6);color:#fff;}
+#tabArrL{left:0;box-shadow:6px 0 8px -5px rgba(0,0,0,.18);}
+#tabArrR{right:0;box-shadow:-6px 0 8px -5px rgba(0,0,0,.18);}
+#tabs::-webkit-scrollbar{height:8px;}
 #tabs::-webkit-scrollbar-track{background:transparent;}
-#tabs::-webkit-scrollbar-thumb{background:var(--bd);border-radius:2px;}
+#tabs::-webkit-scrollbar-thumb{background:var(--n5);opacity:.6;border-radius:4px;border:2px solid var(--surf);}
+#tabs::-webkit-scrollbar-thumb:hover{background:var(--n7);}
 body.mobile-lock #tabs{display:none;}
 .tab{padding:11px 16px;font-size:12px;font-weight:500;cursor:pointer;font-family:inherit;border:none;background:transparent;color:var(--tx3);border-bottom:3px solid transparent;margin-bottom:-2px;transition:all .13s;white-space:nowrap;}
 .tab:hover{color:var(--n6);}
@@ -2262,6 +2267,7 @@ var _ACE_FACILITATORS=[/*FAC*/
   {"name":"Jennifer Murray","h":"393320a806b70583fe54c45e428859ba22de0da829a4847a0012fe41e134d1ca","groups":["Elevate"]},
   {"name":"Jim Cali","h":"44310f2004a3e9a7e9cb06e63cb286633829359f039a7f62411b5caea2c75372","groups":["Collective","Excel","Premier","TBDs"]},
   {"name":"Kevin Keim","h":"2f4d26b81e95e18d0c207df1ebc909ea2a43aec4b524ab88ac9cc3a21505fa2c","groups":["Accelerate","Collective","Perseverance"]},
+  {"name":"Logan Rofe","h":"3fff84811f241b68ab75d6a4ef5abe7db0474b990cd8de8edf13932efcf71f94","groups":[]},
   {"name":"Michael Bosco","h":"39b681d4e2a7bdc84d3e0dba97547cedbcb308aa74e40c6b21711cd862e12c07","groups":["Base","MaVentura"]},
   {"name":"Paul Myers","h":"0a4809843e0c5c9274bc087f07f01e9521c8a0d623576a72c7c157def00924f9","groups":["Mow-tivators"]},
   {"name":"Steve Allie","h":"2f4d26b81e95e18d0c207df1ebc909ea2a43aec4b524ab88ac9cc3a21505fa2c","groups":[]},
@@ -7131,7 +7137,18 @@ function renderMap(){
   // ── Left: SVG map ──
   var mapBox=document.createElement("div");
   mapBox.style.cssText="flex:1;min-width:520px;";
-  var mapTitle=document.createElement("div");mapTitle.style.cssText="font-size:13px;font-weight:800;color:var(--n7);margin-bottom:12px;text-transform:uppercase;letter-spacing:.06em;";mapTitle.textContent="Company Locations";
+  var STATE_FULL={AL:"Alabama",AK:"Alaska",AZ:"Arizona",AR:"Arkansas",CA:"California",CO:"Colorado",CT:"Connecticut",DE:"Delaware",DC:"Washington, D.C.",FL:"Florida",GA:"Georgia",HI:"Hawaii",ID:"Idaho",IL:"Illinois",IN:"Indiana",IA:"Iowa",KS:"Kansas",KY:"Kentucky",LA:"Louisiana",ME:"Maine",MD:"Maryland",MA:"Massachusetts",MI:"Michigan",MN:"Minnesota",MS:"Mississippi",MO:"Missouri",MT:"Montana",NE:"Nebraska",NV:"Nevada",NH:"New Hampshire",NJ:"New Jersey",NM:"New Mexico",NY:"New York",NC:"North Carolina",ND:"North Dakota",OH:"Ohio",OK:"Oklahoma",OR:"Oregon",PA:"Pennsylvania",RI:"Rhode Island",SC:"South Carolina",SD:"South Dakota",TN:"Tennessee",TX:"Texas",UT:"Utah",VT:"Vermont",VA:"Virginia",WA:"Washington",WV:"West Virginia",WI:"Wisconsin",WY:"Wyoming"};
+  var zs=(S.mapState&&US_STATE_PATHS[S.mapState])?S.mapState:null;   // the state the map is zoomed to, if any
+  var mapTitle=document.createElement("div");mapTitle.style.cssText="font-size:13px;font-weight:800;color:var(--n7);margin-bottom:12px;text-transform:uppercase;letter-spacing:.06em;display:flex;align-items:center;gap:12px;flex-wrap:wrap;";
+  mapTitle.appendChild(document.createTextNode(zs?"Company Locations \u2014 "+(STATE_FULL[zs]||zs):"Company Locations"));
+  if(zs){
+    var backBtn=document.createElement("button");backBtn.type="button";backBtn.textContent="\u2190 Back to full map";
+    backBtn.style.cssText="font:inherit;font-size:11px;font-weight:700;letter-spacing:0;text-transform:none;padding:5px 12px;border-radius:8px;border:1px solid var(--bd);background:var(--surf);color:var(--n6);cursor:pointer;";
+    backBtn.onclick=function(){S.mapState=null;renderMap();};
+    mapTitle.appendChild(backBtn);
+  }else{
+    var hint=document.createElement("span");hint.style.cssText="font-size:10px;font-weight:500;letter-spacing:0;text-transform:none;color:var(--tx4);";hint.textContent="Click a state to zoom in";mapTitle.appendChild(hint);
+  }
   mapBox.appendChild(mapTitle);
 
   // Group colors
@@ -7142,7 +7159,20 @@ function renderMap(){
 
   // Build state → companies lookup
   var stateToCompanies={};
-  var targetGrps=(S.group==="__NETWORK__")?grpKeys:(S.group?[S.group]:[]);
+  // On the Overall view the map can be narrowed to one group (dropdown or click a legend item).
+  var mg=(S.group==="__NETWORK__"&&S.mapGroup&&DB.groups[S.mapGroup])?S.mapGroup:null;
+  var targetGrps=(S.group==="__NETWORK__")?(mg?[mg]:grpKeys):(S.group?[S.group]:[]);
+  if(S.group==="__NETWORK__"&&grpKeys.length>1){
+    var fbar=document.createElement("div");fbar.style.cssText="display:flex;align-items:center;gap:8px;margin:-4px 0 12px;font-size:11px;color:var(--tx3);";
+    fbar.appendChild(document.createTextNode("Show:"));
+    var fsel=document.createElement("select");fsel.style.cssText="font:inherit;font-size:11px;padding:5px 8px;border:1px solid var(--bd);border-radius:8px;background:var(--surf);color:var(--tx);";
+    var fo=document.createElement("option");fo.value="";fo.textContent="All groups";fsel.appendChild(fo);
+    grpKeys.forEach(function(g){var o=document.createElement("option");o.value=g;o.textContent="ACE "+g;if(g===mg)o.selected=true;fsel.appendChild(o);});
+    fsel.onchange=function(){S.mapGroup=fsel.value||null;renderMap();};
+    fbar.appendChild(fsel);
+    if(mg){var clr=document.createElement("button");clr.type="button";clr.textContent="Show all groups";clr.style.cssText="font:inherit;font-size:11px;padding:5px 10px;border:1px solid var(--bd);border-radius:8px;background:var(--surf);color:var(--n6);cursor:pointer;";clr.onclick=function(){S.mapGroup=null;renderMap();};fbar.appendChild(clr);}
+    mapBox.appendChild(fbar);
+  }
   targetGrps.forEach(function(grp){
     var cos=(DB.groups[grp]?DB.groups[grp].companies||[]:[]).filter(function(c){return c!=="Average";});
     cos.forEach(function(co){
@@ -7159,7 +7189,17 @@ function renderMap(){
   // SVG dimensions — use 960×600 internal viewport, scale to available width
   var SVG_W=960,SVG_H=600;
   var svgEl=document.createElementNS("http://www.w3.org/2000/svg","svg");
-  svgEl.setAttribute("viewBox","0 0 "+SVG_W+" "+SVG_H);
+  // Zoomed: fit the clicked state's bounding box (same 8:5 shape as the full map).
+  var vb=[0,0,SVG_W,SVG_H],Zm=1;
+  if(zs){
+    var tsvg=document.createElementNS("http://www.w3.org/2000/svg","svg");tsvg.setAttribute("viewBox","0 0 "+SVG_W+" "+SVG_H);tsvg.style.cssText="position:absolute;left:-9999px;top:0;width:"+SVG_W+"px;height:"+SVG_H+"px;visibility:hidden;";
+    var tp=document.createElementNS("http://www.w3.org/2000/svg","path");tp.setAttribute("d",US_STATE_PATHS[zs]);tsvg.appendChild(tp);document.body.appendChild(tsvg);
+    var bb=tp.getBBox();tsvg.remove();
+    var vw=Math.max(bb.width*1.35,bb.height*1.35*(SVG_W/SVG_H),90);var vh=vw*(SVG_H/SVG_W);
+    vb=[bb.x+bb.width/2-vw/2,bb.y+bb.height/2-vh/2,vw,vh];Zm=SVG_W/vw;
+  }
+  var kz=zs?1.7/Zm:1;   // zoomed: draw pins, labels and lines at a size that reads well on screen
+  svgEl.setAttribute("viewBox",vb.join(" "));
   svgEl.setAttribute("width","100%");
   svgEl.setAttribute("style","display:block;border-radius:10px;background:var(--surf2);");
 
@@ -7172,8 +7212,10 @@ function renderMap(){
     path.setAttribute("fill",hasCos?"rgba(8,127,64,.15)":"var(--surf3,#e8ecf0)");
     path.setAttribute("stroke","var(--bd,#d0d5dd)");
     path.setAttribute("stroke-width","0.8");
-    path.style.cursor=hasCos?"pointer":"default";
+    path.style.cursor=(!zs||abbr!==zs)?"pointer":"default";
     path.style.transition="fill .15s";
+    if(zs){path.setAttribute("stroke-width",abbr===zs?(1.2*kz).toFixed(2):(0.6*kz).toFixed(2));if(abbr!==zs)path.setAttribute("opacity","0.4");else path.setAttribute("fill","rgba(8,127,64,.12)");}
+    path.addEventListener("click",function(){if(zs&&abbr===zs)return;S.mapState=abbr;renderMap();window.scrollTo({top:0,behavior:"smooth"});});
     path.addEventListener("mouseenter",function(){
       if(!hasCos)return;
       path.setAttribute("fill","rgba(8,127,64,.3)");
@@ -7181,14 +7223,14 @@ function renderMap(){
       showMapTT(abbr,cos2);
     });
     path.addEventListener("mouseleave",function(){
-      path.setAttribute("fill",hasCos?"rgba(8,127,64,.15)":"var(--surf3,#e8ecf0)");
+      path.setAttribute("fill",(zs&&abbr===zs)?"rgba(8,127,64,.12)":(hasCos?"rgba(8,127,64,.15)":"var(--surf3,#e8ecf0)"));
       hideMapTT();
     });
     svgEl.appendChild(path);
 
     // State label
     var cx=US_STATE_CENTERS[abbr];
-    if(cx){
+    if(cx&&(!zs||abbr!==zs)&&!(zs&&abbr!==zs)){
       var text=document.createElementNS("http://www.w3.org/2000/svg","text");
       text.setAttribute("x",cx[0]);text.setAttribute("y",cx[1]);
       text.setAttribute("text-anchor","middle");text.setAttribute("dominant-baseline","middle");
@@ -7209,6 +7251,7 @@ function renderMap(){
       var stateData=ACE_LOCATIONS[key];if(!stateData)return;
       var parts=stateData.split("|");
       var st=parts[0];
+      if(zs&&st!==zs)return;
       var center=US_STATE_CENTERS[st];if(!center)return;
       var color=grpColorMap[grp];
       var px=center[0],py=center[1];
@@ -7220,7 +7263,7 @@ function renderMap(){
         var allInState=stateToCompanies[st]||[];
         var idx=allInState.findIndex(function(e){return e.co===co&&e.grp===grp;});
         var n=allInState.length;
-        if(n>1){var angle=(idx/n)*Math.PI*2;px+=Math.cos(angle)*12;py+=Math.sin(angle)*12;}
+        if(n>1){var angle=(idx/n)*Math.PI*2;px+=Math.cos(angle)*12*kz;py+=Math.sin(angle)*12*kz;}
       }
       allPins.push({co:co,grp:grp,color:color,px:px,py:py,st:st});
     });
@@ -7230,12 +7273,12 @@ function renderMap(){
   var lineLayer=document.createElementNS("http://www.w3.org/2000/svg","g");
   lineLayer.setAttribute("pointer-events","none");
   allPins.forEach(function(pin,pi){
-    var labelOffset=30+(pi%3)*10; // stagger label heights to avoid overlap
+    var labelOffset=(30+(pi%3)*10)*kz; // stagger label heights to avoid overlap
     var ly=pin.py-labelOffset;
     var line=document.createElementNS("http://www.w3.org/2000/svg","line");
-    line.setAttribute("x1",pin.px);line.setAttribute("y1",pin.py-6);
-    line.setAttribute("x2",pin.px);line.setAttribute("y2",ly+3);
-    line.setAttribute("stroke",pin.color);line.setAttribute("stroke-width","1");
+    line.setAttribute("x1",pin.px);line.setAttribute("y1",pin.py-6*kz);
+    line.setAttribute("x2",pin.px);line.setAttribute("y2",ly+3*kz);
+    line.setAttribute("stroke",pin.color);line.setAttribute("stroke-width",String(kz));
     line.setAttribute("opacity","0.7");
     lineLayer.appendChild(line);
   });
@@ -7246,7 +7289,7 @@ function renderMap(){
   labelLayer.setAttribute("pointer-events","none");
 
   allPins.forEach(function(pin,pi){
-    var labelOffset=30+(pi%3)*10;
+    var labelOffset=(30+(pi%3)*10)*kz;
     var ly=pin.py-labelOffset;
 
     // Company name label above the line
@@ -7254,7 +7297,7 @@ function renderMap(){
     var textEl=document.createElementNS("http://www.w3.org/2000/svg","text");
     textEl.setAttribute("x",pin.px);textEl.setAttribute("y",ly);
     textEl.setAttribute("text-anchor","middle");textEl.setAttribute("dominant-baseline","bottom");
-    textEl.setAttribute("font-size","7");textEl.setAttribute("font-weight","700");
+    textEl.setAttribute("font-size",String(7*kz));textEl.setAttribute("font-weight","700");
     textEl.setAttribute("fill",pin.color);
     textEl.setAttribute("pointer-events","none");
     textEl.textContent=shortName;
@@ -7267,13 +7310,13 @@ function renderMap(){
 
     var outerCircle=document.createElementNS("http://www.w3.org/2000/svg","circle");
     outerCircle.setAttribute("cx",pin.px);outerCircle.setAttribute("cy",pin.py);
-    outerCircle.setAttribute("r","5");
+    outerCircle.setAttribute("r",String(5*kz));
     outerCircle.setAttribute("fill",pin.color);outerCircle.setAttribute("opacity","0.9");
-    outerCircle.setAttribute("stroke","white");outerCircle.setAttribute("stroke-width","1.5");
+    outerCircle.setAttribute("stroke","white");outerCircle.setAttribute("stroke-width",String(1.5*kz));
 
     var innerCircle=document.createElementNS("http://www.w3.org/2000/svg","circle");
     innerCircle.setAttribute("cx",pin.px);innerCircle.setAttribute("cy",pin.py);
-    innerCircle.setAttribute("r","2");innerCircle.setAttribute("fill","white");
+    innerCircle.setAttribute("r",String(2*kz));innerCircle.setAttribute("fill","white");
 
     pinG.appendChild(outerCircle);pinG.appendChild(innerCircle);
     (function(p){
@@ -7291,8 +7334,10 @@ function renderMap(){
   if(S.group==="__NETWORK__"&&grpKeys.length>1){
     var legendWrap=document.createElement("div");legendWrap.style.cssText="display:flex;flex-wrap:wrap;gap:8px;margin-top:10px;";
     grpKeys.forEach(function(grp){
-      var hasPins=targetGrps.indexOf(grp)!==-1&&(DB.groups[grp].companies||[]).some(function(co){return co!=="Average"&&ACE_LOCATIONS[grp+"|"+co];});
-      var item=document.createElement("div");item.style.cssText="display:flex;align-items:center;gap:5px;font-size:10px;color:var(--tx3);";
+      var hasPins=(DB.groups[grp].companies||[]).some(function(co){return co!=="Average"&&ACE_LOCATIONS[grp+"|"+co];});
+      var item=document.createElement("div");item.style.cssText="display:flex;align-items:center;gap:5px;font-size:10px;color:"+(mg===grp?"var(--n7)":"var(--tx3)")+";cursor:pointer;padding:2px 7px;border-radius:10px;border:1px solid "+(mg===grp?"var(--n5)":"transparent")+";font-weight:"+(mg===grp?"700":"400")+";";
+      item.title=mg===grp?"Click to show all groups":"Click to show only ACE "+grp;
+      item.onclick=function(){S.mapGroup=(mg===grp)?null:grp;renderMap();};
       var dot=document.createElement("div");dot.style.cssText="width:8px;height:8px;border-radius:50%;background:"+grpColorMap[grp]+";flex-shrink:0;opacity:"+(hasPins?"1":"0.35")+";";
       item.appendChild(dot);item.appendChild(document.createTextNode("ACE "+grp));
       legendWrap.appendChild(item);
@@ -7312,6 +7357,7 @@ function renderMap(){
   targetGrps.forEach(function(grp){
     var cos=(DB.groups[grp]?DB.groups[grp].companies||[]:[]).filter(function(c){return c!=="Average";});
     if(!cos.length)return;
+    if(zs&&!cos.some(function(c){return (ACE_LOCATIONS[grp+"|"+c]||"").split("|")[0]===zs;}))return;
     if(S.group==="__NETWORK__"){
       var glbl=document.createElement("div");glbl.style.cssText="font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:var(--tx3);padding:8px 0 4px;border-top:1px solid var(--bd2);margin-top:4px;";glbl.textContent="ACE "+grp;coList.appendChild(glbl);
     }
@@ -7319,6 +7365,7 @@ function renderMap(){
       var key=grp+"|"+co;
       var existing=ACE_LOCATIONS[key]||"";
       var existingState=existing.split("|")[0]||"";
+      if(zs&&existingState!==zs)return;
       var row=document.createElement("div");row.style.cssText="display:flex;align-items:center;gap:8px;padding:6px 10px;background:var(--surf2);border-radius:8px;border:1px solid var(--bd);";
       var dot=document.createElement("div");dot.style.cssText="width:9px;height:9px;border-radius:50%;flex-shrink:0;background:"+grpColorMap[grp]+";";
       var nm=document.createElement("span");nm.style.cssText="flex:1;font-size:11px;font-weight:600;color:var(--tx);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;";
@@ -7363,6 +7410,8 @@ function renderMap(){
   function moveTT(e){var tx=Math.min(e.clientX+14,window.innerWidth-250),ty=Math.min(e.clientY+14,window.innerHeight-180);tt.style.left=tx+"px";tt.style.top=ty+"px";}
   function hideMapTT(){tt.className="usmap-tooltip";}
 
+  // Esc goes back to the full map
+  if(!window._mapEscBound){window._mapEscBound=true;document.addEventListener("keydown",function(e){if(e.key==="Escape"&&S.tab==="map"&&S.mapState){S.mapState=null;renderMap();}});}
   // Clean up on next render
   outer._mapCleanup=function(){var t=document.getElementById("usmap-tt");if(t)t.remove();};
 }
@@ -7947,7 +7996,7 @@ function renderRawSub(){
 // ══════════════════════════════════════
 function renderAddlMetrics(){
   const wrap=document.getElementById("t-addlmetrics");if(!wrap)return;
-  if(S.group==="__NETWORK__"){wrap.innerHTML="<div style='padding:40px;text-align:center;color:var(--tx3);font-size:13px'>Select a group and company to view Additional Metrics.</div>";return;}
+  if(S.group==="__NETWORK__"){renderNetAddlMetrics();return;}
   const col=getCol(S.company);
   const rec=getFinRecord(S.company,S.group);
   const grpRecs=getGrpRecs(S.group);
@@ -8160,6 +8209,115 @@ function renderAddlMetrics(){
     {l:"Maintenance Contract Renewal Rate",d:"% of maintenance contracts renewed year-over-year.",n:"Contract data from CRM or accounting system"},
   ].forEach(m=>ndGrid.appendChild(amPendingCard(m.l,m.d,m.n)));
   wrap.appendChild(ndGrid);
+}
+
+// ── Additional Metrics on the Overall view: the same sections as a single company, rolled up over every company
+// in view (all groups, a facilitator's groups, or the one group picked) from each company's latest submission.
+function renderNetAddlMetrics(){
+  var host=document.getElementById("t-addlmetrics");if(!host)return;
+  var root=document.getElementById("net-addlmetrics");
+  if(!root){root=document.createElement("div");root.id="net-addlmetrics";root.className="net-overlay";host.innerHTML="";host.appendChild(root);}
+  root.classList.remove("hidden");root.innerHTML="";
+  var grpSel=S.netGroup&&S.netGroup!=="__ALL__"?S.netGroup:null;
+  var groups=grpSel?[grpSel]:((typeof FAC_GROUPS!=="undefined"&&FAC_GROUPS&&FAC_GROUPS.length)?FAC_GROUPS:Object.keys(DB.groups||{}));
+  var scopeLbl=grpSel?"ACE "+grpSel:((typeof FAC_GROUPS!=="undefined"&&FAC_GROUPS&&FAC_GROUPS.length)?"your groups":"all groups");
+  var seen={},cos=[];
+  groups.forEach(function(g){var gd=DB.groups[g];if(!gd)return;(gd.companies||[]).forEach(function(c){
+    if(c==="Average"||c==="Averages")return;var k=String(c).trim().toLowerCase();if(seen[k])return;seen[k]=1;
+    cos.push({co:c,g:g,gd:gd,rec:getFinRecord(c,g)});
+  });});
+  var recs=cos.map(function(x){return x.rec;}).filter(Boolean);
+  function nums(arr){return arr.filter(function(v){return v!=null&&isFinite(v);});}
+  function sum(a){return a.reduce(function(x,y){return x+y;},0);}
+  function med(a){a=nums(a).slice().sort(function(x,y){return x-y;});if(!a.length)return null;var m=a.length>>1;return a.length%2?a[m]:(a[m-1]+a[m])/2;}
+  function lat(c,key){var md=c.gd.metrics&&c.gd.metrics[key];if(!md)return null;var q=lqCo(md,c.co);return q&&md[q]&&md[q].companies&&md[q].companies[c.co]!=null?md[q].companies[c.co]:null;}
+  function sec(t,sub){var d=document.createElement("div");d.className="stitle sg mb3";d.innerHTML=t+(sub?'<span style="font-size:9px;font-weight:400;color:var(--tx4);margin-left:6px">'+sub+"</span>":"");root.appendChild(d);}
+  function grid(n){var g=document.createElement("div");g.className="g"+n+" mb4";root.appendChild(g);return g;}
+  function card(g,label,disp,note){
+    var c=document.createElement("div");c.className="card";c.style.padding="16px 18px";var nd=disp==null||disp===" - ";
+    c.innerHTML="<div style='font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:var(--tx3);margin-bottom:8px'>"+label+"</div>"
+      +"<div style='font-size:22px;font-weight:800;color:"+(nd?"var(--tx4)":"var(--n6)")+"'>"+(nd?" - ":disp)+"</div>"
+      +(note?"<div style='font-size:10px;color:var(--tx3);margin-top:4px'>"+note+"</div>":"");
+    g.appendChild(c);
+  }
+  var hd=document.createElement("div");hd.className="card mb4";hd.style.cssText="padding:14px 18px;font-size:12px;color:var(--tx2)";
+  hd.innerHTML="<strong>"+recs.length+"</strong> of "+cos.length+" companies in "+scopeLbl+" have a financial submission. Every figure below uses each company's latest submission; &ldquo;typical&rdquo; means the median company.";
+  root.appendChild(hd);
+  if(!recs.length){hd.innerHTML+="<div style='margin-top:8px;color:var(--tx3)'>No submissions to roll up yet.</div>";return;}
+  // 1. Revenue mix
+  var segDefs=[{k:"maint_rev",l:"Maintenance",c:"#272262"},{k:"const_rev",l:"Construction",c:"#006738"},{k:"snow_rev",l:"Snow",c:"#4697d1"},{k:"other_rev",l:"Other",c:"#58595b"}];
+  var mixRecs=recs.filter(function(r){return segDefs.some(function(sd){return r[sd.k]>0;});});
+  if(mixRecs.length){
+    sec("Revenue Mix by Division",mixRecs.length+" companies reported a split");
+    var tot=sum(segDefs.map(function(sd){return sum(nums(mixRecs.map(function(r){return r[sd.k]||0;})));}));
+    var mc=document.createElement("div");mc.className="card mb4";mc.style.padding="18px 20px";
+    var h="<div style='display:flex;height:14px;border-radius:6px;overflow:hidden;margin-bottom:14px'>";
+    segDefs.forEach(function(sd){var v=sum(mixRecs.map(function(r){return r[sd.k]||0;}));if(!v)return;h+="<div style='width:"+(v/tot*100)+"%;background:"+sd.c+"'></div>";});
+    h+="</div>";
+    segDefs.forEach(function(sd){
+      var v=sum(mixRecs.map(function(r){return r[sd.k]||0;})),n=mixRecs.filter(function(r){return r[sd.k]>0;}).length;if(!v)return;
+      var shares=mixRecs.map(function(r){var t=sum(segDefs.map(function(x){return r[x.k]||0;}));return t>0?(r[sd.k]||0)/t*100:null;});
+      h+="<div style='display:flex;align-items:center;gap:10px;padding:6px 0;border-bottom:1px solid var(--bd2)'><div style='width:10px;height:10px;border-radius:2px;background:"+sd.c+"'></div><span style='flex:1;font-size:12px;font-weight:600;color:var(--tx2)'>"+sd.l+"</span><span style='font-size:12px;font-weight:700;color:var(--n6)'>"+fv(v,"$")+"</span><span style='font-size:11px;color:var(--tx3);width:44px;text-align:right'>"+(v/tot*100).toFixed(1)+"%</span><span style='font-size:10px;color:var(--tx4);width:130px;text-align:right'>typical "+(med(shares)!=null?med(shares).toFixed(0):"-")+"% · "+n+" co.</span></div>";
+    });
+    mc.innerHTML=h;root.appendChild(mc);
+  }
+  // 2. Dollar-value financials
+  var dv=cos.map(function(c){var md=c.gd.metrics;var q=md["Total Sales"]&&lqCo(md["Total Sales"],c.co);if(!q)return null;
+    function g(k){var m=md[k];return m&&m[q]&&m[q].companies&&m[q].companies[c.co]!=null?m[q].companies[c.co]:null;}
+    var rev=g("Total Sales"),gp=g("Gross Profit %"),dl=g("Direct Labor %"),ox=g("Operating Expenses %");
+    return rev!=null&&gp!=null&&dl!=null&&ox!=null?{rev:rev,gp:rev*gp,dl:rev*dl,ox:rev*ox}:null;}).filter(Boolean);
+  if(dv.length){
+    sec("Dollar-Value Financials","Revenue × P&L percentages, latest quarter of each company · "+dv.length+" companies");
+    var tr=sum(dv.map(function(x){return x.rev;})),g3=grid(4);
+    card(g3,"Combined Revenue",fv(tr,"$"),"Typical company "+fv(med(dv.map(function(x){return x.rev;})),"$"));
+    card(g3,"Gross Profit $",fv(sum(dv.map(function(x){return x.gp;})),"$"),(sum(dv.map(function(x){return x.gp;}))/tr*100).toFixed(1)+"% of revenue");
+    card(g3,"Direct Labor Cost $",fv(sum(dv.map(function(x){return x.dl;})),"$"),(sum(dv.map(function(x){return x.dl;}))/tr*100).toFixed(1)+"% of revenue");
+    card(g3,"Overhead (OpEx) $",fv(sum(dv.map(function(x){return x.ox;})),"$"),(sum(dv.map(function(x){return x.ox;}))/tr*100).toFixed(1)+"% of revenue");
+  }
+  // 3. Workforce & fleet
+  sec("Workforce & Fleet","Latest submissions + metrics");
+  var wf=grid(3);
+  var tmEnd=nums(recs.map(function(r){return r.tm_end;})),fh=nums(recs.map(function(r){return r.field_headcount;})),veh=nums(recs.map(function(r){return r.vehicles;}));
+  card(wf,"Total Team Size",tmEnd.length?sum(tmEnd).toLocaleString()+" people":null,tmEnd.length+" companies reported · typical "+(med(tmEnd)!=null?Math.round(med(tmEnd)):"-"));
+  card(wf,"Field Staff",fh.length?sum(fh).toLocaleString()+" people":null,fh.length+" companies reported · typical "+(med(fh)!=null?Math.round(med(fh)):"-"));
+  card(wf,"Fleet Size",veh.length?sum(veh).toLocaleString()+" vehicles":null,veh.length+" companies reported · typical "+(med(veh)!=null?Math.round(med(veh)):"-"));
+  var rtm=nums(cos.map(function(c){return lat(c,"Revenue Per Team Member");})),rv=nums(cos.map(function(c){return lat(c,"Revenue Per Vehicle");}));
+  card(wf,"Revenue / Team Member",med(rtm)!=null?fv(med(rtm),"$"):null,"Typical company · trailing 12 months · target $120K+");
+  card(wf,"Revenue / Vehicle",med(rv)!=null?fv(med(rv),"$"):null,"Typical company · trailing 12 months · target $200K+");
+  var spv=nums(recs.map(function(r){return r.tm_end&&r.vehicles>0?r.tm_end/r.vehicles:null;}));
+  card(wf,"Staff per Vehicle",med(spv)!=null?med(spv).toFixed(1)+" : 1":null,"Typical company · team size ÷ fleet");
+  // 4. Turnover
+  var tt=nums(cos.map(function(c){return lat(c,"Employee Turnover %");})),left=nums(recs.map(function(r){return r.tm_left;}));
+  if(tt.length||left.length){
+    sec("Turnover","Latest");
+    var tg=grid(3);
+    card(tg,"Typical TTM Turnover",med(tt)!=null?(med(tt)*100).toFixed(1)+"%":null,"Median of "+tt.length+" companies · target under 20%");
+    card(tg,"Staff Who Left Last Quarter",left.length?sum(left).toLocaleString()+" people":null,left.length+" companies reported");
+    var qt=nums(recs.map(function(r){return r.tm_left!=null&&r.tm_end>0?r.tm_left/r.tm_end:null;}));
+    card(tg,"Typical Quarterly Turnover",med(qt)!=null?(med(qt)*100).toFixed(1)+"%":null,"Median company · annualizes to "+(med(qt)!=null?(med(qt)*400).toFixed(0)+"%":"-"));
+  }
+  // 5. Balance sheet
+  recs.forEach(function(r){r._de=r.debt_to_equity!=null?r.debt_to_equity:(r.total_liab!=null&&r.owners_equity>0?r.total_liab/r.owners_equity:null);r._er=r.equity_ratio!=null?r.equity_ratio:(r.owners_equity!=null&&r.total_assets>0?r.owners_equity/r.total_assets:null);});
+  var bs=[["Cash on Hand","cash","$"],["Accounts Receivable","ar","$"],["Current Assets","current_assets","$"],["Total Assets","total_assets","$"],["Total Liabilities","total_liab","$"],["Owner's Equity","owners_equity","$"],["Debt / Equity","_de","x"],["Equity Ratio","_er","%"],["Top-5 Client Concentration","top5_pct","%"]];
+  var bsHas=bs.filter(function(b){return nums(recs.map(function(r){return r[b[1]];})).length;});
+  if(bsHas.length){
+    sec("Balance Sheet","Typical (median) company · latest submissions");
+    var bg=grid(3);
+    bsHas.forEach(function(b){var a=nums(recs.map(function(r){return r[b[1]];}));var m=med(a);
+      var d=b[2]==="$"?fv(m,"$"):b[2]==="x"?m.toFixed(2)+"x":(m*100).toFixed(1)+"%";
+      card(bg,b[0],d,a.length+" companies reported");});
+  }
+  // 6. Labor rates
+  var lrDone=false;
+  [{label:"Maintenance",wk:"maint_wage",bk:"maint_bill"},{label:"Construction",wk:"const_wage",bk:"const_bill"}].forEach(function(t){
+    var w=nums(recs.map(function(r){return r[t.wk];})),b=nums(recs.map(function(r){return r[t.bk];})),mu=nums(recs.map(function(r){return r[t.wk]>0&&r[t.bk]?r[t.bk]/r[t.wk]:null;}));
+    if(!mu.length)return;
+    if(!lrDone){sec("Labor Rate Recovery","Billable vs. wage rate · typical company");lrDone=true;}
+    var lg=grid(3);
+    card(lg,t.label+" Wage Rate",med(w)!=null?"$"+med(w).toFixed(2)+"/hr":null,w.length+" companies");
+    card(lg,t.label+" Billable Rate",med(b)!=null?"$"+med(b).toFixed(2)+"/hr":null,b.length+" companies");
+    card(lg,t.label+" Multiplier",med(mu).toFixed(2)+"x","Target 2.5x+ · "+mu.length+" companies");
+  });
 }
 
 // ══════════════════════════════════════
@@ -9995,7 +10153,19 @@ var FIN_FIELD_COLS={
   maint_wage: function(h){return /hourly wage rate/.test(h)&&/maint/.test(h);},
   maint_bill: function(h){return /billable rate/.test(h)&&/maint/.test(h);},
   const_wage: function(h){return /hourly wage rate/.test(h)&&/construct/.test(h);},
-  const_bill: function(h){return /billable rate/.test(h)&&/construct/.test(h);}
+  const_bill: function(h){return /billable rate/.test(h)&&/construct/.test(h);},
+  // Balance sheet, team and fleet answers (used by the Additional Metrics tab).
+  cash:           function(h){return /current cash/.test(h);},
+  ar:             function(h){return /accounts receivable/.test(h);},
+  current_assets: function(h){return /current assets/.test(h);},
+  total_assets:   function(h){return /total assets/.test(h);},
+  total_liab:     function(h){return h.indexOf("total liabilities")!==-1&&h.indexOf("equity")===-1&&h.indexOf("+")===-1;},
+  owners_equity:  function(h){return /owner'?s equity\?/.test(h);},
+  tm_begin:       function(h){return /team members were in your company as of the beginning/.test(h);},
+  tm_end:         function(h){return /team members were in your company as of the end/.test(h);},
+  admin_count:    function(h){return /admin\/overhead/.test(h);},
+  tm_left:        function(h){return /team members left/.test(h);},
+  vehicles:       function(h){return /vehicles does your company/.test(h);}
 };
 // Forms answers are text: "586110", "$1,200,000", "1.2M". The "Other" answer is free text
 // ("rental, 13478; gain on asset sale, 6100" -> 19578; "Total - $3,164.40 (...)" -> 3164.40).
@@ -10030,6 +10200,7 @@ function _finRecs(){
       var v=k?_finNum(r.data[k],f==="other_rev"):null;
       rec[f]=v;if(v!=null&&/_rev$|total_sales/.test(f))any=true;
     });
+    if(rec.tm_end!=null&&rec.admin_count!=null&&rec.tm_end>=rec.admin_count)rec.field_headcount=rec.tm_end-rec.admin_count;
     if(any)recs.push(rec);
   });
   _finRecsCache={key:key,recs:recs};
@@ -10509,7 +10680,7 @@ function buildNetPills(){
 function renderCurrentNetTab(){
   applyMetricExclusions();
   // Hide all overlays first
-  ["overview","timemachine","operations","benchmarks","trends","acewide","financials","gpatracker","qotq","ownereco","scalecomp","marketing","perfinsights","reminderemails","cocompare","actionitems"].forEach(function(id){
+  ["overview","timemachine","operations","benchmarks","trends","acewide","financials","gpatracker","qotq","ownereco","scalecomp","marketing","perfinsights","reminderemails","cocompare","actionitems","addlmetrics"].forEach(function(id){
     var el=document.getElementById("net-"+id);
     if(el)el.classList.add("hidden");
   });
@@ -10543,7 +10714,7 @@ function renderCurrentNetTab(){
   else if(t=="cocompare")renderNetCoCompare();
   else if(t=="qotq")renderNetQotQ();
   else if(t=="netintel")renderNetIntel();
-  else if(t=="addlmetrics")renderNetIntel();
+  else if(t=="addlmetrics")renderNetAddlMetrics();
   else if(t=="present")renderPresent();
   else if(t=="actionitems")renderActionItems();
   else if(t=="map"){console.log("renderCurrentNetTab: calling renderMap");renderMap();}
@@ -17769,6 +17940,35 @@ function _aceLogout(){
   try{sessionStorage.setItem('ace_show_gate','1');}catch(e){}
   location.reload();
 }
+// ── Tab bar scroll arrows: the tab row scrolls sideways; arrows appear when some tabs are off-screen ──
+(function(){
+  function install(){
+    var tabs=document.getElementById("tabs");if(!tabs||document.getElementById("tabArrL"))return;
+    var L=document.createElement("button"),R=document.createElement("button");
+    L.id="tabArrL";R.id="tabArrR";L.className=R.className="tabarr";L.type=R.type="button";
+    L.innerHTML="&#8249;";R.innerHTML="&#8250;";L.title="Scroll tabs left";R.title="Scroll tabs right";
+    tabs.insertBefore(L,tabs.firstChild);tabs.appendChild(R);
+    function upd(){
+      var max=tabs.scrollWidth-tabs.clientWidth;
+      var over=max>4;
+      L.style.display=over&&tabs.scrollLeft>2?"flex":"none";
+      R.style.display=over&&tabs.scrollLeft<max-2?"flex":"none";
+    }
+    function go(d){tabs.scrollBy({left:d*Math.max(160,tabs.clientWidth*0.6),behavior:"smooth"});}
+    L.onclick=function(e){e.stopPropagation();go(-1);};
+    R.onclick=function(e){e.stopPropagation();go(1);};
+    tabs.addEventListener("scroll",upd,{passive:true});
+    window.addEventListener("resize",upd);
+    // A mouse wheel over the tab row scrolls it sideways.
+    tabs.addEventListener("wheel",function(e){if(Math.abs(e.deltaY)>Math.abs(e.deltaX)&&tabs.scrollWidth>tabs.clientWidth){tabs.scrollLeft+=e.deltaY;e.preventDefault();}},{passive:false});
+    // Keep the clicked / active tab in view.
+    tabs.addEventListener("click",function(e){var b=e.target.closest&&e.target.closest("button.tab");if(b&&b.scrollIntoView)setTimeout(function(){b.scrollIntoView({inline:"nearest",block:"nearest",behavior:"smooth"});},0);});
+    // Tabs get shown/hidden/reordered after sign-in and in Customize Tabs: re-check when that happens.
+    try{new MutationObserver(function(){setTimeout(upd,0);}).observe(tabs,{childList:true,subtree:true,attributes:true,attributeFilter:["style","class","data-userhide"]});}catch(e){}
+    setTimeout(upd,300);setTimeout(upd,1500);upd();
+  }
+  if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",install);else install();
+})();
 // ── Marketing sign-in: Overall view, Marketing Data tab only ─────────────────
 function _aceMarketingOnly(){
   if(window._aceMktOn)return;window._aceMktOn=true;
@@ -17844,6 +18044,65 @@ function _noteCanWrite(group){
   return (f.groups||[]).some(function(g){return nk2(g)===nk2(group);});
 }
 function _noteKey(){return S.company==="__ALL__"?"*":S.company;}
+// The sign-in hashes of a company: a message to it is addressed to these, and only a sign-in whose
+// hash is one of them can read it. Includes the "company name as password" fallback sign-in.
+function _coHashes(co){
+  var out=[];
+  (ACE_AUTH.companies||[]).forEach(function(x){
+    var hit=false;try{hit=x.c===co||_coNameMatches(x.c,co)||_authRosterName(x.c)===co;}catch(e){}
+    if(hit&&out.indexOf(x.h)===-1)out.push(x.h);
+  });
+  try{var nh=_authHash(co);if(out.indexOf(nh)===-1)out.push(nh);}catch(e){}
+  return out;
+}
+// ── Messages from ACE to the signed-in company ───────────────────────────────────────────
+// A badge next to where the export button sits for staff. Only messages a facilitator ticked
+// "show to company" on are ever sent to a company; private notes never are.
+var _coMsgs={list:[],timer:null};
+function _coMsgSeenKey(h){return "aceMsgSeen_"+String(h||"").slice(0,16);}
+function _coMsgDraw(h){
+  var host=document.getElementById("expDropWrap");if(!host||!host.parentNode)return;
+  var b=document.getElementById("coMsgBtn");
+  if(!_coMsgs.list.length){if(b)b.remove();return;}
+  var seen="";try{seen=localStorage.getItem(_coMsgSeenKey(h))||"";}catch(e){}
+  var unread=_coMsgs.list.filter(function(m){return String(m.at)>seen;}).length;
+  if(!b){b=document.createElement("button");b.id="coMsgBtn";b.type="button";host.parentNode.insertBefore(b,host);}
+  b.style.cssText="margin-right:8px;padding:7px 13px;border-radius:8px;border:1px solid "+(unread?"var(--gr,#2e7d32)":"var(--bd)")+";background:"+(unread?"var(--gr,#2e7d32)":"var(--surf)")+";color:"+(unread?"#fff":"var(--n6)")+";font:inherit;font-size:12px;font-weight:700;cursor:pointer;display:inline-flex;align-items:center;gap:6px;vertical-align:middle;";
+  b.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:14px;height:14px"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/></svg>'+(unread?unread+" new message"+(unread>1?"s":""):"Messages from ACE")+(unread?"":' ('+_coMsgs.list.length+')');
+  b.title="Messages your ACE facilitator left for you";
+  b.onclick=function(){_coMsgOpen(h);};
+}
+function _coMsgOpen(h){
+  var old=document.getElementById("coMsgModal");if(old)old.remove();
+  var m=document.createElement("div");m.id="coMsgModal";m.style.cssText="position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:100000;display:flex;align-items:center;justify-content:center;padding:20px";
+  var body=_coMsgs.list.map(function(x){
+    var when=new Date(x.at).toLocaleString([],{year:"numeric",month:"short",day:"numeric",hour:"numeric",minute:"2-digit"});
+    return '<div style="border-top:1px solid var(--bd2);padding:12px 0"><div style="font-size:11px;color:var(--tx3);margin-bottom:4px"><strong style="color:var(--tx2)">'+_noteEsc(x.author)+'</strong> · ACE · '+_noteEsc(when)+(x.edited?' · edited':'')+'</div><div style="font-size:13px;color:var(--tx1);white-space:pre-wrap;word-break:break-word">'+_noteEsc(x.text)+'</div></div>';
+  }).join("");
+  m.innerHTML='<div style="background:var(--surf);color:var(--tx1);border-radius:12px;max-width:560px;width:100%;max-height:80vh;overflow:auto;padding:18px 22px;box-shadow:0 10px 40px rgba(0,0,0,.35)"><div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px"><div style="font-size:15px;font-weight:800">Messages from ACE</div><button id="coMsgClose" style="border:0;background:transparent;font-size:22px;line-height:1;cursor:pointer;color:var(--tx3)">&times;</button></div>'+body+'</div>';
+  document.body.appendChild(m);
+  var close=function(){m.remove();};
+  m.addEventListener("click",function(e){if(e.target===m)close();});
+  document.getElementById("coMsgClose").onclick=close;
+  var newest=_coMsgs.list.reduce(function(a,x){return String(x.at)>a?String(x.at):a;},"");
+  try{localStorage.setItem(_coMsgSeenKey(h),newest);}catch(e){}
+  _coMsgDraw(h);
+}
+async function _coMsgLoad(h){
+  var base=_aceSyncBase();if(!base||!h)return;
+  try{
+    var r=await fetch(base+"/api/notes",{cache:"no-store",headers:{"x-ace-co":h}});
+    if(!r.ok)return;var j=await r.json();
+    _coMsgs.list=Array.isArray(j.messages)?j.messages:[];_coMsgDraw(h);
+  }catch(e){}
+}
+function _coMsgInit(){
+  var s=null;try{s=JSON.parse(sessionStorage.getItem(_AUTH_SESSION_KEY)||"null");}catch(e){}
+  if(!s||!s.h||s.who==="ACE")return;
+  _coMsgLoad(s.h);
+  if(_coMsgs.timer)clearInterval(_coMsgs.timer);
+  _coMsgs.timer=setInterval(function(){_coMsgLoad(s.h);},300000);
+}
 function _renderFacNotes(){
   var old=document.getElementById("facNotesCard");if(old)old.remove();
   if(!_notesAllowed()||(S.tab!=="overview"&&S.tab!=="perfinsights"))return;
@@ -17858,7 +18117,7 @@ function _renderFacNotes(){
   function curKey(){return net?"*":(S.noteScope==="grp"?"*":_noteKey());}
   function draw(){
     key=curKey();
-    var h='<div style="display:flex;align-items:baseline;gap:10px;margin-bottom:10px"><div class="ct" style="margin:0">Facilitator notes</div><span style="font-size:10px;color:var(--tx4)">'+(key==="*"?"ACE "+_noteEsc(grp)+" (whole group)":_noteEsc(coDisp?coDisp(S.company):S.company)+" · ACE "+_noteEsc(grp))+' · visible to ACE staff only, never to companies</span></div>';
+    var h='<div style="display:flex;align-items:baseline;gap:10px;margin-bottom:10px"><div class="ct" style="margin:0">Facilitator notes</div><span style="font-size:10px;color:var(--tx4)">'+(key==="*"?"ACE "+_noteEsc(grp)+" (whole group)":_noteEsc(coDisp?coDisp(S.company):S.company)+" · ACE "+_noteEsc(grp))+' · private to ACE staff unless you tick &ldquo;show to company&rdquo;</span></div>';
     if(!net&&S.company!=="__ALL__"){
       var _on='background:var(--n5)18;color:var(--n5);border-color:var(--n5);';
       h+='<div style="display:flex;gap:6px;margin-bottom:10px"><button class="pill" id="fnScopeCo" style="cursor:pointer;'+(S.noteScope==="grp"?"":_on)+'">This company</button><button class="pill" id="fnScopeGrp" style="cursor:pointer;'+(S.noteScope==="grp"?_on:"")+'">Whole group (ACE '+_noteEsc(grp)+')</button></div>';
@@ -17868,6 +18127,7 @@ function _renderFacNotes(){
     var mine=_facNotes.list.filter(function(n){return n.group===grp&&n.company===key;});
     if(_noteCanWrite(grp)){
       h+='<textarea id="facNoteText" rows="3" maxlength="4000" placeholder="Add a note for '+(key==="*"?"this group":_noteEsc(S.company))+'…" style="width:100%;box-sizing:border-box;font:inherit;font-size:12px;padding:8px 10px;border:1px solid var(--bd);border-radius:8px;background:var(--surf);color:var(--tx1);resize:vertical"></textarea>'
+        +(key!=="*"?'<label style="display:flex;gap:6px;align-items:center;font-size:11px;color:var(--tx2);margin-top:6px;cursor:pointer"><input type="checkbox" id="facNoteVis"> Also show this to <b>'+_noteEsc(coDisp?coDisp(S.company):S.company)+'</b> as a message at the top of their dashboard (otherwise it stays private to ACE staff)</label>':'')
         +'<div style="display:flex;gap:8px;align-items:center;margin:6px 0 12px"><button id="facNoteAdd" class="pill" style="cursor:pointer">Add note</button><span id="facNoteMsg" style="font-size:11px;color:var(--tx3)"></span></div>';
     }else{
       var fg=(window.ACE_FACILITATOR&&window.ACE_FACILITATOR.groups||[]).join(", ");
@@ -17877,7 +18137,7 @@ function _renderFacNotes(){
     mine.forEach(function(n){
       var when=new Date(n.at).toLocaleString([],{year:"numeric",month:"short",day:"numeric",hour:"numeric",minute:"2-digit"});
       h+='<div class="fnote" data-id="'+_noteEsc(n.id)+'" style="border-top:1px solid var(--bd2);padding:10px 0">'
-        +'<div style="font-size:11px;color:var(--tx3);margin-bottom:4px"><strong style="color:var(--tx2)">'+_noteEsc(n.author)+'</strong> · '+_noteEsc(when)+(n.edited?' · edited':'')
+        +'<div style="font-size:11px;color:var(--tx3);margin-bottom:4px"><strong style="color:var(--tx2)">'+_noteEsc(n.author)+'</strong> · '+_noteEsc(when)+(n.edited?' · edited':'')+(n.vis==="company"?' · <span style="color:var(--n6);font-weight:700">Shown to the company</span>':'')
         +(n.canEdit?' · <a href="#" data-act="edit" style="color:var(--n6)">Edit</a>':'')+(n.canDelete?' · <a href="#" data-act="del" style="color:var(--re)">Delete</a>':'')+'</div>'
         +'<div class="fnote-body" style="font-size:13px;color:var(--tx1);white-space:pre-wrap;word-break:break-word">'+_noteEsc(n.text)+'</div></div>';
     });
@@ -17890,7 +18150,14 @@ function _renderFacNotes(){
     if(add)add.onclick=async function(){
       var ta=document.getElementById("facNoteText");var text=(ta.value||"").trim();if(!text){msg("Write a note first.",true);return;}
       add.disabled=true;msg("Saving…");
-      try{await _notesCall("POST",{op:"add",group:grp,company:key,text:text});await _notesLoad(true);draw();}
+      var payload={op:"add",group:grp,company:key,text:text};
+      var vchk=document.getElementById("facNoteVis");
+      if(vchk&&vchk.checked){
+        var hs=_coHashes(S.company);
+        if(!hs.length){add.disabled=false;msg("This company has no sign-in yet, so it can't receive messages. Untick the box to save a private note.",true);return;}
+        payload.vis="company";payload.cohs=hs;
+      }
+      try{await _notesCall("POST",payload);await _notesLoad(true);draw();}
       catch(e){add.disabled=false;msg(e.message,true);}
     };
     card.querySelectorAll(".fnote [data-act]").forEach(function(a){
@@ -17936,6 +18203,12 @@ function _authEnter(who,grp){
   var gate=document.getElementById('loginGate');
   var _vw=false,_ss2=null;try{var _ss=JSON.parse(sessionStorage.getItem(_AUTH_SESSION_KEY)||"null");_ss2=_ss;_vw=!!(_ss&&_isViewerHash(_ss.h));window.ACE_FACILITATOR=(who==="ACE"&&_ss&&_facByHash(_ss.h,_ss.u))||null;}catch(e){}
   window.ACE_VIEWER=(who==="ACE")&&_vw;
+  // Facilitators don't get the Download button; only Ian Hanemann keeps Export (admins keep both).
+  if(window.ACE_FACILITATOR){
+    var _fst=document.createElement("style");
+    _fst.textContent="#dlBtn{display:none!important;}"+(window.ACE_FACILITATOR.name==="Ian Hanemann"?"":"#expDropWrap{display:none!important;}");
+    document.head.appendChild(_fst);
+  }
   // A signed-in facilitator gets the same scoped Overall view as a facilitator export (their groups' totals,
   // submissions and averages) while the group menus and company search still list every group.
   if(window.ACE_FACILITATOR&&window.ACE_FACILITATOR.groups&&window.ACE_FACILITATOR.groups.length&&window.ACE_FACILITATOR.groups.indexOf("*")===-1){
@@ -17975,6 +18248,7 @@ function _authEnter(who,grp){
   init();_authLabelSignOut();
   // A signed-in company only views its dashboard — no ACE tools (export, download, sync).
   ["expDropWrap","dlBtn","refreshBtn","liveSyncBtn","liveSyncRefreshBtn","liveSyncStatus","uploadBtn","upBtn"].forEach(function(id){var el=document.getElementById(id);if(el)el.style.display="none";});
+  try{_coMsgInit();}catch(e){}
   var ls=document.getElementById("liveSyncBtn");if(ls&&ls.parentNode&&ls.parentNode.style)ls.parentNode.style.display="none";
   return true;
 }

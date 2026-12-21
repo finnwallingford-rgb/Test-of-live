@@ -11,7 +11,9 @@
 //   - facilitators (FACILITATORS below, one password each): read everything, add notes only
 //     on the groups listed for them, edit/delete only their own notes.
 //   - the shared view-only password: read only.
-//   - companies never reach this endpoint (they have no password it accepts).
+//   - a note can be marked vis:"company" (a message). Companies never read the staff list; they
+//     can only ask for the messages addressed to them, by sending their own sign-in hash in the
+//     x-ace-co header (messages carry the hashes of that company's sign-ins). Nothing else is exposed.
 //
 // Sign-in is the person's password, sent in header x-ace-user and checked against hashes,
 // the same way api/data.js checks admins. Authors are named from the hash list, never
@@ -42,6 +44,7 @@ const FACILITATORS = [/*FAC*/
   {"name":"Jennifer Murray","h":"393320a806b70583fe54c45e428859ba22de0da829a4847a0012fe41e134d1ca","groups":["Elevate"]},
   {"name":"Jim Cali","h":"44310f2004a3e9a7e9cb06e63cb286633829359f039a7f62411b5caea2c75372","groups":["Collective","Excel","Premier","TBDs"]},
   {"name":"Kevin Keim","h":"2f4d26b81e95e18d0c207df1ebc909ea2a43aec4b524ab88ac9cc3a21505fa2c","groups":["Accelerate","Collective","Perseverance"]},
+  {"name":"Logan Rofe","h":"3fff84811f241b68ab75d6a4ef5abe7db0474b990cd8de8edf13932efcf71f94","groups":[]},
   {"name":"Michael Bosco","h":"39b681d4e2a7bdc84d3e0dba97547cedbcb308aa74e40c6b21711cd862e12c07","groups":["Base","MaVentura"]},
   {"name":"Paul Myers","h":"0a4809843e0c5c9274bc087f07f01e9521c8a0d623576a72c7c157def00924f9","groups":["Mow-tivators"]},
   {"name":"Steve Allie","h":"2f4d26b81e95e18d0c207df1ebc909ea2a43aec4b524ab88ac9cc3a21505fa2c","groups":[]},
@@ -72,7 +75,7 @@ function identify(pw, uname) {
   if (ai !== -1) return { id: "admin" + ai, name: "ACE admin", role: "admin", groups: null };
   const fm = FACILITATORS.filter((x) => x.h === h);
   let u = String(uname || "").toLowerCase().replace(/\s+/g, ""); u = USER_ALIASES[u] || u;
-  const f = fm.length > 1 ? fm.find((x) => facUser(x.name) === u) : fm[0];
+  const f = fm.find((x) => facUser(x.name) === u); // the username must match the person, always
   if (f) return { id: "fac-" + slug(f.name), name: f.name, role: "fac", groups: f.groups || [] };
   if (VIEWER_HASHES.indexOf(h) !== -1) return { id: "viewer", name: "Viewer", role: "viewer", groups: [] };
   return null;
@@ -101,11 +104,28 @@ async function listNotes(store, who) {
   }
   const notes = all.filter((n) => !gone.has(n.id));
   notes.sort((a, b) => String(b.at).localeCompare(String(a.at)));
-  return notes.map((n) => Object.assign({}, n, {
+  return notes.map((n) => Object.assign({}, n, { cohs: undefined }, {
     mine: n.by === who.id,
     canEdit: n.by === who.id && who.role !== "viewer",
     canDelete: who.role === "admin" || (n.by === who.id && who.role !== "viewer"),
   }));
+}
+
+// What a company may read: only the messages marked for it (matched by its own sign-in hash).
+async function listCompanyMessages(store, coHash) {
+  const h = String(coHash || "").toLowerCase();
+  if (!/^[0-9a-f]{64}$/.test(h)) return [];
+  const all = [];
+  const gone = new Set();
+  for (const id of authorIds()) {
+    const f = (await store.read(id)) || {};
+    (f.deleted || []).forEach((d) => gone.add(d));
+    (f.notes || []).forEach((n) => all.push(n));
+  }
+  return all
+    .filter((n) => n.vis === "company" && !gone.has(n.id) && Array.isArray(n.cohs) && n.cohs.indexOf(h) !== -1)
+    .sort((a, b) => String(b.at).localeCompare(String(a.at)))
+    .map((n) => ({ id: n.id, author: n.author, text: n.text, at: n.at, edited: n.edited || null }));
 }
 
 async function applyOp(store, who, body, now) {
@@ -121,11 +141,18 @@ async function applyOp(store, who, body, now) {
     if (!text) return { code: 400, error: "the note is empty" };
     if (!canComment(who, group)) return { code: 403, error: "you can only add notes on your own groups" };
     if (mine.notes.length >= MAX_NOTES_PER_AUTHOR) return { code: 400, error: "too many notes" };
+    let vis = "", cohs = [];
+    if (body.vis === "company") {
+      cohs = (Array.isArray(body.cohs) ? body.cohs : []).map((x) => String(x || "").toLowerCase()).filter((x) => /^[0-9a-f]{64}$/.test(x)).slice(0, 12);
+      if (company === "*" || !cohs.length) return { code: 400, error: "a message to a company needs one company and its sign-in" };
+      vis = "company";
+    }
     const note = {
       id: now.toString(36) + "-" + crypto.randomBytes(5).toString("hex"),
       group, company: company.slice(0, 200), text, by: who.id, author: who.name,
       at: new Date(now).toISOString(),
     };
+    if (vis) { note.vis = vis; note.cohs = cohs; }
     mine.notes.push(note);
     await store.write(who.id, mine);
     return { code: 200, note: Object.assign({}, note, { mine: true, canEdit: true, canDelete: true }) };
@@ -232,7 +259,7 @@ function blobStore(auth) {
 function cors(res) {
   res.setHeader("Access-Control-Allow-Origin", "*");
   res.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
-  res.setHeader("Access-Control-Allow-Headers", "content-type, x-ace-user, x-ace-name");
+  res.setHeader("Access-Control-Allow-Headers", "content-type, x-ace-user, x-ace-name, x-ace-co");
   res.setHeader("Cache-Control", "no-store");
 }
 function send(res, code, obj) {
@@ -258,6 +285,9 @@ function meOf(who) { return { id: who.id, name: who.name, role: who.role, groups
 async function handle(req, res, store) {
   cors(res);
   if (req.method === "OPTIONS") { res.statusCode = 204; return res.end(); }
+  if (req.method === "GET" && !req.headers["x-ace-user"] && req.headers["x-ace-co"]) {
+    return send(res, 200, { messages: await listCompanyMessages(store, req.headers["x-ace-co"]) });
+  }
   const who = identify(req.headers["x-ace-user"], req.headers["x-ace-name"]);
   if (!who) return send(res, 401, { error: "sign in as an ACE admin or facilitator" });
   if (req.method === "GET") return send(res, 200, { me: meOf(who), notes: await listNotes(store, who) });
@@ -280,4 +310,4 @@ module.exports = async function (req, res) {
     if (!res.headersSent) send(res, 500, { error: String((e && e.message) || e) });
   }
 };
-module.exports._test = { ADMIN_HASHES, RETIRED, identify, listNotes, applyOp, handle, canComment, FACILITATORS, authorIds };
+module.exports._test = { listCompanyMessages, ADMIN_HASHES, RETIRED, identify, listNotes, applyOp, handle, canComment, FACILITATORS, authorIds };
