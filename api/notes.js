@@ -195,6 +195,99 @@ async function applyOp(store, who, body, now) {
   return { code: 400, error: "unknown operation" };
 }
 
+
+// ── Usage analytics (who used what) ───────────────────────────────────────────────────────
+// Every signed-in staff / facilitator / viewer browser reports small events ("opened the Owner Economics tab").
+// Counts only: sign-in name, action, tab / group / company name, time. Never financial numbers or passwords.
+// Stored ONE FILE PER PERSON (like notes), as per-day counters, so two people never overwrite each other.
+// Only these sign-ins may READ the summary (checked here, not in the page): Finn's and Ian's admin and facilitator logins.
+const ANALYTICS_IDS = ["admin1", "admin2", "fac-finnwallingford", "fac-ianhanemann"];
+const AN_ACTIONS = ["signin", "tab", "group", "company", "download", "export", "error"];
+const AN_KEEP_DAYS = 400;
+function anClean(x, n) { return String(x == null ? "" : x).replace(/[\u0000-\u001f]/g, " ").trim().slice(0, n || 60); }
+function anBump(o, k) { if (!k) return; if (!(k in o) && Object.keys(o).length >= 400) return; o[k] = (o[k] || 0) + 1; }
+async function anTrack(store, who, events, now) {
+  const list = (Array.isArray(events) ? events : []).slice(0, 40);
+  if (!list.length) return { code: 200, ok: true, n: 0 };
+  const f = (await store.read("an|" + who.id)) || {};
+  f.name = who.name; f.role = who.role;
+  f.days = f.days || {}; f.recent = f.recent || [];
+  const iso = new Date(now).toISOString(), day = iso.slice(0, 10);
+  const b = (f.days[day] = f.days[day] || { n: 0, a: {}, t: {}, g: {}, c: {}, e: 0 });
+  let n = 0;
+  for (const ev of list) {
+    const a = anClean(ev && ev.a, 20);
+    if (AN_ACTIONS.indexOf(a) === -1) continue;
+    const d = anClean(ev.d, 80), g = anClean(ev.g, 80), c = anClean(ev.c, 120);
+    b.n++; n++; anBump(b.a, a);
+    if (a === "tab") anBump(b.t, d);
+    if (a === "group") anBump(b.g, d);
+    if (a === "company") { anBump(b.c, d); if (g) anBump(b.g, g); }
+    if (a === "error") b.e++;
+    f.recent.push({ at: iso, a, d, g, c });
+  }
+  if (!n) return { code: 200, ok: true, n: 0 };
+  f.last = iso;
+  f.recent = f.recent.slice(-80);
+  const cut = new Date(now - AN_KEEP_DAYS * 864e5).toISOString().slice(0, 10);
+  Object.keys(f.days).forEach((k) => { if (k < cut) delete f.days[k]; });
+  await store.write("an|" + who.id, f);
+  return { code: 200, ok: true, n };
+}
+function anPeople() {
+  const people = [];
+  ADMIN_HASHES.forEach((_, i) => people.push({ id: "admin" + i, name: ADMIN_NAMES["admin" + i] || "ACE admin (shared login)", role: "admin" }));
+  FACILITATORS.forEach((x) => people.push({ id: "fac-" + slug(x.name), name: x.name, role: "facilitator" }));
+  people.push({ id: "viewer", name: "Viewer (shared view-only login)", role: "viewer" });
+  return people;
+}
+async function anSummary(store, days) {
+  days = Math.max(7, Math.min(365, parseInt(days, 10) || 30));
+  const now = Date.now();
+  const people = anPeople();
+  const files = await Promise.all(people.map((p) => store.read("an|" + p.id).catch(() => null)));
+  const dayKeys = [];
+  for (let i = days - 1; i >= 0; i--) dayKeys.push(new Date(now - i * 864e5).toISOString().slice(0, 10));
+  const set = new Set(dayKeys);
+  const daily = dayKeys.map((d) => ({ d, actions: 0, signins: 0, users: 0 }));
+  const di = {}; daily.forEach((x, i) => (di[x.d] = i));
+  const tabs = {}, groups = {}, companies = {}, acts = {};
+  const users = [], quiet = [], recent = [];
+  let errors = 0, signins = 0, actions = 0;
+  const add = (o, k, v) => { o[k] = (o[k] || 0) + v; };
+  people.forEach((p, i) => {
+    const f = files[i];
+    const u = { name: p.name, role: p.role, last: f && f.last || null, daysActive: 0, sessions: 0, actions: 0, topTab: "" };
+    const mytabs = {};
+    if (f && f.days) {
+      Object.keys(f.days).forEach((d) => {
+        if (!set.has(d)) return;
+        const b = f.days[d];
+        u.daysActive++; u.actions += b.n || 0; u.sessions += (b.a && b.a.signin) || 0;
+        const row = daily[di[d]]; row.actions += b.n || 0; row.signins += (b.a && b.a.signin) || 0; row.users++;
+        Object.keys(b.t || {}).forEach((k) => { add(tabs, k, b.t[k]); add(mytabs, k, b.t[k]); });
+        Object.keys(b.g || {}).forEach((k) => add(groups, k, b.g[k]));
+        Object.keys(b.c || {}).forEach((k) => add(companies, k, b.c[k]));
+        Object.keys(b.a || {}).forEach((k) => add(acts, k, b.a[k]));
+        errors += b.e || 0;
+      });
+      (f.recent || []).forEach((r) => { if (r && set.has(String(r.at).slice(0, 10))) recent.push(Object.assign({ who: p.name }, r)); });
+    }
+    signins += u.sessions; actions += u.actions;
+    u.topTab = Object.keys(mytabs).sort((a, b) => mytabs[b] - mytabs[a])[0] || "";
+    if (u.actions) users.push(u); else if (p.role !== "viewer" || f) quiet.push({ name: p.name, role: p.role, last: u.last });
+  });
+  const top = (o, n) => Object.keys(o).sort((a, b) => o[b] - o[a]).slice(0, n).map((k) => [k, o[k]]);
+  users.sort((a, b) => b.actions - a.actions);
+  recent.sort((a, b) => String(b.at).localeCompare(String(a.at)));
+  return {
+    days, since: dayKeys[0], daily,
+    totals: { signins, actions, activeUsers: users.length, errors },
+    tabs: top(tabs, 20), groups: top(groups, 20), companies: top(companies, 20), actions: acts,
+    users, quiet, recent: recent.slice(0, 60), errorsRecent: recent.filter((r) => r.a === "error").slice(0, 15),
+  };
+}
+
 // ── Vercel Blob storage ──────────────────────────────────────────────────────────────────
 let blobHost = "";
 function blobAuth(req) {
@@ -299,6 +392,11 @@ async function handle(req, res, store) {
   }
   const who = identify(req.headers["x-ace-user"], req.headers["x-ace-name"]);
   if (!who) return send(res, 401, { error: "sign in as an ACE admin or facilitator" });
+  if (req.method === "GET" && String(req.url || "").indexOf("an=1") !== -1) {
+    if (ANALYTICS_IDS.indexOf(who.id) === -1) return send(res, 403, { error: "usage analytics are only available to Finn and Ian" });
+    const m = /[?&]days=(\d+)/.exec(String(req.url || ""));
+    return send(res, 200, Object.assign({ me: meOf(who) }, await anSummary(store, m && m[1])));
+  }
   if (req.method === "GET") return send(res, 200, { me: meOf(who), notes: await listNotes(store, who) });
   if (req.method === "POST") {
     let body;
@@ -320,6 +418,10 @@ async function handle(req, res, store) {
       await store.write("config", { excl: clean, at, by: who.name });
       return send(res, 200, { ok: true, at });
     }
+    if (body && body.op === "track") {
+      const o = await anTrack(store, who, body.events, Date.now());
+      return send(res, o.code, o);
+    }
     const out = await applyOp(store, who, body, Date.now());
     return send(res, out.code, out.error ? { error: out.error } : out);
   }
@@ -336,4 +438,4 @@ module.exports = async function (req, res) {
     if (!res.headersSent) send(res, 500, { error: String((e && e.message) || e) });
   }
 };
-module.exports._test = { listCompanyMessages, ADMIN_HASHES, RETIRED, identify, listNotes, applyOp, handle, canComment, FACILITATORS, authorIds };
+module.exports._test = { anTrack, anSummary, listCompanyMessages, ADMIN_HASHES, RETIRED, identify, listNotes, applyOp, handle, canComment, FACILITATORS, authorIds };

@@ -899,6 +899,8 @@ body.mobile-lock #tabs{display:none;}
 /* LAYOUT */
 .g2{display:grid;grid-template-columns:1fr 1fr;gap:16px;}
 .g3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:16px;}
+.g4{display:grid;grid-template-columns:repeat(4,1fr);gap:16px;}
+@media(max-width:900px){.g4{grid-template-columns:1fr 1fr;}}
 .mb4{margin-bottom:20px;}
 .mb3{margin-bottom:14px;}
 .mb2{margin-bottom:8px;}
@@ -933,7 +935,7 @@ body.mobile-lock #tabs{display:none;}
 
 .net-overlay{display:none;padding:0;}
 .net-mode .net-overlay{display:block;}
-.net-mode [id^="t-"]:not(#t-present):not(#t-map):not(#t-submissiondata) > :not(.net-overlay){display:none!important;}
+.net-mode [id^="t-"]:not(#t-present):not(#t-map):not(#t-submissiondata):not(#t-analytics) > :not(.net-overlay){display:none!important;}
 .net-mode .net-overlay.hidden{display:none!important;}
 .net-mode #t-submissiondata #slGrid{display:grid;}
 .net-hero-strip{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:12px;margin-bottom:24px;}
@@ -1268,6 +1270,7 @@ button.tab[data-userhide]{display:none!important;}
   <button class="tab" data-t="present">Present</button>
   <button class="tab" data-t="map">Map</button>
   <button class="tab" data-t="actionitems">ACE Action Items</button>
+  <button class="tab" data-t="analytics" style="display:none">Analytics</button>
   <div id="tab-mgr-wrap">
     <button id="tab-manager-btn" onclick="toggleTabManager(event)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" style="width:13px;height:13px;vertical-align:-2px;margin-right:5px"><line x1="4" y1="21" x2="4" y2="14"></line><line x1="4" y1="10" x2="4" y2="3"></line><line x1="12" y1="21" x2="12" y2="12"></line><line x1="12" y1="8" x2="12" y2="3"></line><line x1="20" y1="21" x2="20" y2="16"></line><line x1="20" y1="12" x2="20" y2="3"></line><line x1="1" y1="14" x2="7" y2="14"></line><line x1="9" y1="8" x2="15" y2="8"></line><line x1="17" y1="16" x2="23" y2="16"></line></svg>Customize Tabs</button>
     <div id="tab-manager-backdrop" onclick="closeTabManager()"></div>
@@ -1698,6 +1701,7 @@ button.tab[data-userhide]{display:none!important;}
 <div id="t-present" class="hidden"></div>
 <div id="t-map" class="hidden"></div>
 <div id="t-actionitems" class="hidden"><div id="net-actionitems" class="net-overlay hidden"></div><div id="actionItemsWrap"></div></div>
+<div id="t-analytics" class="hidden"></div>
 <div id="t-healthflags" class="hidden"><div id="net-healthflags" class="net-overlay hidden"></div></div>
 
 <div id="t-network" class="hidden">
@@ -5930,6 +5934,7 @@ function renderTab(){
   else if(S.tab==="reminderemails")renderReminderEmails();
   else if(S.tab==="present")renderPresent();
   else if(S.tab==="actionitems")renderActionItems();
+  else if(S.tab==="analytics")renderAnalytics();
   else if(S.tab==="map")renderMap();
   else renderFinancials();
 }
@@ -11122,6 +11127,7 @@ function renderCurrentNetTab(){
   else if(t=="addlmetrics")renderNetAddlMetrics();
   else if(t=="present")renderPresent();
   else if(t=="actionitems")renderActionItems();
+  else if(t=="analytics")renderAnalytics();
   else if(t=="map"){console.log("renderCurrentNetTab: calling renderMap");renderMap();}
   else{console.log("renderCurrentNetTab: no match for t=",t);renderNetOverview();}
   try{_renderFacNotes();}catch(e){console.error("notes",e);}
@@ -18465,6 +18471,125 @@ function _aceViewOnly(){
   });
 }
 
+// ── Usage analytics ─────────────────────────────────────────────────────────────────────
+// Signed-in staff browsers report small counts ("opened Owner Economics") to /api/notes. Only Finn's and Ian's
+// logins can read the summary (the server decides, not this page); everyone else never sees the tab.
+var _an={q:[],data:null,days:30,ok:false,started:false,busy:false,err:"",pending:false};
+function _anEsc(t){return String(t==null?"":t).replace(/[&<>"]/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c];});}
+function _anHeaders(json){
+  var h={"x-ace-user":_notesPw(),"x-ace-name":(function(){try{return (JSON.parse(sessionStorage.getItem(_AUTH_SESSION_KEY)||"null")||{}).u||"";}catch(e){return "";}})()};
+  if(json)h["content-type"]="application/json";return h;
+}
+function _anPush(a,d,g,c){if(!_an.started)return;_an.q.push({a:a,d:String(d==null?"":d).slice(0,80),g:g?String(g).slice(0,80):"",c:c?String(c).slice(0,120):""});if(_an.q.length>=15)_anFlush();}
+function _anFlush(){
+  if(!_an.started||!_an.q.length)return;
+  var base=_aceSyncBase();if(!base)return;
+  var ev=_an.q.splice(0,40);
+  try{fetch(base+"/api/notes",{method:"POST",keepalive:true,headers:_anHeaders(true),body:JSON.stringify({op:"track",events:ev})}).catch(function(){});}catch(e){}
+}
+function _aceAnStart(){
+  if(_an.started||typeof _notesAllowed!=="function"||!_notesAllowed()||IS_EXPORTED)return;
+  if(!_aceSyncBase()||!_notesPw())return;
+  _an.started=true;
+  var role=window.ACE_ADMIN?"admin":(window.ACE_FACILITATOR?"facilitator":"viewer");
+  _anPush("signin",role);
+  document.addEventListener("click",function(e){
+    var t=e.target&&e.target.closest?e.target.closest("#tabs button.tab[data-t]"):null;
+    if(t&&t.dataset.t!=="analytics")_anPush("tab",t.dataset.t);
+    else if(e.target&&e.target.closest&&e.target.closest("#dlBtn"))_anPush("download","dashboard");
+    else{var x=e.target&&e.target.closest?e.target.closest("#expDropWrap [onclick],#expDropWrap button,#expDropWrap .exp-item"):null;if(x&&x.id!=="expBtn")_anPush("export",(x.textContent||"").trim().slice(0,40));}
+  },true);
+  document.addEventListener("change",function(e){
+    var el=e.target;if(!el)return;
+    if(el.id==="gSel")_anPush("group",el.value==="__NETWORK__"?"All groups":el.value);
+    else if(el.id==="cSel"&&el.value&&el.value!=="__ALL__")_anPush("company",el.value,S.group);
+  },true);
+  window.addEventListener("error",function(e){_anPush("error",String(e&&e.message||"error").slice(0,80));});
+  setInterval(_anFlush,20000);
+  document.addEventListener("visibilitychange",function(){if(document.visibilityState==="hidden")_anFlush();});
+  window.addEventListener("pagehide",_anFlush);
+  setTimeout(_anProbe,2500);
+}
+async function _anFetch(days){
+  var base=_aceSyncBase();
+  var r=await fetch(base+"/api/notes?an=1&days="+days,{cache:"no-store",headers:_anHeaders(false)});
+  var j={};try{j=await r.json();}catch(e){}
+  if(!r.ok){var er=new Error(j.error||("status "+r.status));er.code=r.status;throw er;}
+  return j;
+}
+async function _anProbe(){
+  try{
+    _anFlush();
+    var j=await _anFetch(_an.days);
+    _an.ok=true;_an.data=j;
+    var b=document.querySelector('#tabs button.tab[data-t="analytics"]');if(b)b.style.display="";
+  }catch(e){/* not one of the two logins (403) or no service: the tab simply never appears */}
+}
+function renderAnalytics(){
+  var root=document.getElementById("t-analytics");if(!root)return;
+  if(!_an.ok){root.innerHTML='<div style="padding:40px;text-align:center;color:var(--tx3);font-size:13px">Usage analytics are only available to Finn and Ian.</div>';return;}
+  _anFlush();
+  _anLoad(_an.days);
+}
+async function _anLoad(days){
+  var root=document.getElementById("t-analytics");if(!root||_an.busy)return;
+  _an.busy=true;_an.days=days;
+  if(!_an.data||_an.data.days!==days)root.innerHTML='<div style="padding:40px;text-align:center;color:var(--tx3);font-size:13px">Loading usage…</div>';
+  try{_an.data=await _anFetch(days);_an.err="";}catch(e){_an.err=e.message||String(e);}
+  _an.busy=false;_anDraw();
+}
+function _anAgo(iso){
+  if(!iso)return "never";
+  var s=(Date.now()-new Date(iso).getTime())/1000;
+  if(s<90)return "just now";if(s<3600)return Math.round(s/60)+" min ago";if(s<86400)return Math.round(s/3600)+" hr ago";
+  var d=Math.round(s/86400);return d+(d===1?" day ago":" days ago");
+}
+function _anTabName(t){return (typeof _TAB_LABELS!=="undefined"&&_TAB_LABELS[t])||t;}
+function _anBars(rows,color,fmtName){
+  if(!rows||!rows.length)return '<div style="font-size:12px;color:var(--tx4);padding:8px 0">Nothing yet.</div>';
+  var mx=Math.max.apply(null,rows.map(function(r){return r[1];}))||1;
+  return rows.map(function(r){
+    return '<div style="display:flex;align-items:center;gap:8px;margin:5px 0;font-size:12px"><div style="flex:0 0 42%;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--tx)" title="'+_anEsc(r[0])+'">'+_anEsc(fmtName?fmtName(r[0]):r[0])+'</div>'
+      +'<div style="flex:1;background:var(--bd2);border-radius:4px;height:10px;overflow:hidden"><div style="width:'+Math.max(3,Math.round(r[1]/mx*100))+'%;height:100%;background:'+color+';border-radius:4px"></div></div>'
+      +'<div style="flex:0 0 34px;text-align:right;font-weight:700;color:var(--tx2)">'+r[1]+'</div></div>';
+  }).join("");
+}
+function _anCard(title,body,extra){
+  return '<div style="background:var(--surf);border:1px solid var(--bd);border-radius:12px;padding:16px 18px;'+(extra||"")+'"><div style="font-size:10px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--tx3);margin-bottom:10px">'+title+'</div>'+body+'</div>';
+}
+function _anDraw(){
+  var root=document.getElementById("t-analytics");if(!root)return;
+  var d=_an.data;
+  if(!d){root.innerHTML='<div style="padding:40px;text-align:center;color:var(--re);font-size:13px">Couldn\'t load usage: '+_anEsc(_an.err)+'</div>';return;}
+  var tile=function(l,v,c){return '<div style="flex:1;min-width:140px;background:var(--surf);border:1px solid var(--bd);border-top:3px solid '+c+';border-radius:12px;padding:14px 16px"><div style="font-size:10px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--tx3)">'+l+'</div><div style="font-size:26px;font-weight:800;color:var(--tx);margin-top:4px">'+v+'</div></div>';};
+  var mxA=Math.max.apply(null,d.daily.map(function(x){return x.actions;}))||1;
+  var chart='<div style="display:flex;align-items:flex-end;gap:'+(d.daily.length>60?1:3)+'px;height:130px;padding-top:6px">'+d.daily.map(function(x){
+    return '<div title="'+_anEsc(x.d)+': '+x.actions+' actions, '+x.signins+' sign-ins, '+x.users+' people" style="flex:1;min-width:1px;height:'+(x.actions?Math.max(4,Math.round(x.actions/mxA*100)):1)+'%;background:'+(x.actions?'var(--n5)':'var(--bd)')+';border-radius:3px 3px 0 0"></div>';}).join("")+'</div>'
+    +'<div style="display:flex;justify-content:space-between;font-size:10px;color:var(--tx4);margin-top:4px"><span>'+_anEsc(d.daily[0].d)+'</span><span>'+_anEsc(d.daily[d.daily.length-1].d)+'</span></div>';
+  var rangeBtns=[7,30,90,180].map(function(n){var on=n===d.days;return '<button type="button" onclick="_anLoad('+n+')" style="font:inherit;font-size:11px;font-weight:600;padding:5px 12px;border-radius:7px;cursor:pointer;border:1px solid '+(on?'var(--n5)':'var(--bd)')+';background:'+(on?'var(--n5)':'var(--surf)')+';color:'+(on?'#fff':'var(--tx2)')+'">'+n+' days</button>';}).join(" ");
+  var th='style="text-align:left;font-size:10px;letter-spacing:.06em;text-transform:uppercase;color:var(--tx3);padding:6px 8px;border-bottom:1px solid var(--bd)"';
+  var td='style="padding:7px 8px;border-bottom:1px solid var(--bd2);font-size:12px"';
+  var people='<table style="width:100%;border-collapse:collapse"><thead><tr><th '+th+'>Person</th><th '+th+'>Role</th><th '+th+'>Last seen</th><th '+th+'>Days active</th><th '+th+'>Sign-ins</th><th '+th+'>Actions</th><th '+th+'>Most-used tab</th></tr></thead><tbody>'
+    +(d.users.length?d.users.map(function(u){return '<tr><td '+td+'><b>'+_anEsc(u.name)+'</b></td><td '+td+'>'+_anEsc(u.role)+'</td><td '+td+'>'+_anAgo(u.last)+'</td><td '+td+'>'+u.daysActive+'</td><td '+td+'>'+u.sessions+'</td><td '+td+'>'+u.actions+'</td><td '+td+'>'+_anEsc(u.topTab?_anTabName(u.topTab):"-")+'</td></tr>';}).join(""):'<tr><td '+td+' colspan="7" style="color:var(--tx4)">No activity recorded in this range yet. Tracking starts the first time each person signs in after this update goes live.</td></tr>')
+    +'</tbody></table>';
+  var quiet=d.quiet.length?d.quiet.map(function(q){return '<span style="display:inline-block;margin:3px 6px 3px 0;padding:4px 10px;border-radius:999px;background:var(--bd2);font-size:11px;color:var(--tx2)" title="Last seen: '+_anAgo(q.last)+'">'+_anEsc(q.name)+'</span>';}).join(""):'<div style="font-size:12px;color:var(--tx4)">Everyone was active.</div>';
+  var verb={signin:"signed in",tab:"opened",group:"viewed group",company:"viewed company",download:"downloaded",export:"exported",error:"hit an error:"};
+  var feed=d.recent.length?d.recent.map(function(r){
+    var what=r.a==="tab"?_anTabName(r.d):(r.a==="company"?r.d+(r.g?" ("+r.g+")":""):r.d);
+    return '<div style="display:flex;gap:10px;font-size:12px;padding:5px 0;border-bottom:1px solid var(--bd2)"><div style="flex:0 0 86px;color:var(--tx4)">'+_anAgo(r.at)+'</div><div><b>'+_anEsc(r.who)+'</b> '+(verb[r.a]||r.a)+' '+_anEsc(what)+'</div></div>';}).join(""):'<div style="font-size:12px;color:var(--tx4)">No activity yet.</div>';
+  var errs=d.errorsRecent.length?d.errorsRecent.map(function(r){return '<div style="font-size:12px;padding:4px 0;color:var(--re)">'+_anAgo(r.at)+' · '+_anEsc(r.who)+' · '+_anEsc(r.d)+'</div>';}).join(""):'<div style="font-size:12px;color:var(--tx4)">No errors reported.</div>';
+  root.innerHTML='<div style="padding:4px 2px 30px">'
+    +'<div style="display:flex;align-items:flex-end;justify-content:space-between;flex-wrap:wrap;gap:10px;margin-bottom:14px"><div><div style="font-size:18px;font-weight:800;color:var(--tx)">Usage Analytics</div><div style="font-size:11px;color:var(--tx3);margin-top:2px">Only visible to Finn and Ian · counts of who opened what, never financial numbers · days are UTC</div></div><div style="display:flex;gap:6px;align-items:center">'+rangeBtns+'<button type="button" onclick="_anLoad(_an.days)" style="font:inherit;font-size:11px;font-weight:600;padding:5px 12px;border-radius:7px;cursor:pointer;border:1px solid var(--bd);background:var(--surf);color:var(--tx2)">Refresh</button></div></div>'
+    +'<div style="display:flex;gap:12px;flex-wrap:wrap;margin-bottom:14px">'+tile("Sign-ins",d.totals.signins,"var(--n5)")+tile("Actions",d.totals.actions,"var(--n4)")+tile("Active people",d.totals.activeUsers,"var(--g6)")+tile("Errors",d.totals.errors,d.totals.errors?"var(--re)":"var(--g3)")+'</div>'
+    +_anCard("Activity per day",chart,"margin-bottom:14px")
+    +'<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:14px;margin-bottom:14px">'
+    +_anCard("Most-used tabs",_anBars(d.tabs,"var(--n5)",_anTabName))+_anCard("Most-viewed groups",_anBars(d.groups,"var(--g6)"))+_anCard("Most-viewed companies",_anBars(d.companies,"var(--n4)"))+'</div>'
+    +_anCard("People",people,"margin-bottom:14px;overflow-x:auto")
+    +'<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:14px">'
+    +_anCard("Not active in this range",quiet)+_anCard("Recent activity",feed,"max-height:380px;overflow-y:auto")+_anCard("Recent errors",errs)+'</div>'
+    +'</div>';
+}
+
 // ── Facilitator notes ───────────────────────────────────────────────────────────────────
 // Private notes on a company (or a whole group) that only ACE staff see: admins and
 // facilitators read everything; a facilitator can write only on their own groups. Companies
@@ -18678,7 +18803,7 @@ function _authEnter(who,grp){
     _aceSharedToast("Couldn't load the newest shared data from the website ("+window._aceSharedErr.slice(0,90)+"). Showing the data built into this page"+(q?" ("+q+")":"")+".",true);
     var t=document.getElementById("aceSharedToast");if(t){clearTimeout(t._h);t.style.maxWidth="440px";t._h=setTimeout(function(){t.remove();},20000);}
   },900);}
-  if(who==="ACE"){if(gate)gate.style.display="none";if(grp&&DB.groups[grp])S.group=grp;init();_authLabelSignOut();if(window.ACE_MKT)_aceMarketingOnly();
+  if(who==="ACE"){if(gate)gate.style.display="none";if(grp&&DB.groups[grp])S.group=grp;init();_authLabelSignOut();try{_aceAnStart();}catch(e){console.error(e);}if(window.ACE_MKT)_aceMarketingOnly();
     // A facilitator's left group menu lists only their own groups (Overall stays first).
     if(window.FAC_GROUPS&&window.ACE_FACILITATOR){try{rebuildGSel();buildCSel();}catch(e){console.error(e);}}
     try{if(window.ACE_ADMIN===true&&localStorage.getItem("acesync_pending")==="1")setTimeout(function(){_acePushShared(true);},2500);}catch(e){}
