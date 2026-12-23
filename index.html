@@ -18550,37 +18550,51 @@ function _aceCoAnStart(co,grp){
   window.addEventListener("pagehide",_coAnFlush);
 }
 // Map of every company that has a location: green = used the dashboard in this range (bigger = more), grey = hasn't.
-function _anMapHtml(d,mode){
-  var logins={},views={};
-  (d.coUse||[]).forEach(function(u){logins[u.co]=(logins[u.co]||0)+(u.logins||0)+Math.round((u.actions||0)/4);});
-  Object.keys(d.coViews||{}).forEach(function(k){views[k]=d.coViews[k];});
-  var usedFor=function(g,co){
-    if(mode==="staff")return views[g+"|"+co]||0;
+function _anMapHtml(d,mode,only){
+  // Locations come from the Location sheet (DB.locations) as well as hand-set ones; the Map tab merges them when it opens, so do the same here.
+  if(DB.locations){Object.keys(DB.locations).forEach(function(grp){var gl=DB.locations[grp];if(!gl||typeof gl!=="object")return;Object.keys(gl).forEach(function(co){var l=gl[co];if(!l||!l.state||ACE_LOCATIONS[grp+"|"+co])return;var pr=[l.state];if(l.lat!=null&&l.lng!=null){pr.push(l.lat);pr.push(l.lng);}ACE_LOCATIONS[grp+"|"+co]=pr.join("|");});});}
+  var logins={},views={},preferG={};
+  (d.coUse||[]).forEach(function(u){logins[u.co]=(logins[u.co]||0)+(u.logins||0)+Math.round((u.actions||0)/4);preferG[u.co]=u.g;});
+  Object.keys(d.coViews||{}).forEach(function(k){var nm=k.slice(k.indexOf("|")+1);views[nm]=(views[nm]||0)+d.coViews[k];});
+  var usedFor=function(co){
+    if(mode==="staff")return views[co]||0;
     if(logins[co])return logins[co];
     var hit=0;Object.keys(logins).forEach(function(n){try{if(_coNameMatches(n,co))hit+=logins[n];}catch(e){}});return hit;
   };
-  var pins=[],noLoc=[],used=0,total=0;
+  // One pin per company, even when it sits in several groups (the LC groups repeat companies): use the group it signed in under if it has a location there.
+  var byCo={};
   Object.keys(DB.groups||{}).forEach(function(g){
     ((DB.groups[g]||{}).companies||[]).forEach(function(co){
       if(co==="Average")return;
-      total++;var n=usedFor(g,co);if(n)used++;
-      var loc=ACE_LOCATIONS[g+"|"+co];if(!loc){if(n)noLoc.push(co);return;}
-      var pr=loc.split("|"),st=pr[0],c=_mapCenter(st);if(!c)return;
-      var x=c[0],y=c[1];
-      if(pr[1]&&pr[2]&&st!=="AK"&&st!=="HI"){try{var q=_projGeoToMapXY(parseFloat(pr[1]),parseFloat(pr[2]));x=q[0];y=q[1];}catch(e){}}
-      pins.push({co:co,g:g,n:n,x:x,y:y,st:st});
+      var e=byCo[co]=byCo[co]||{g:null,loc:null};
+      var loc=ACE_LOCATIONS[g+"|"+co];
+      if(loc&&(!e.loc||preferG[co]===g)){e.loc=loc;e.g=g;}
+      if(!e.g)e.g=g;
     });
+  });
+  var pins=[],noLoc=[],used=0,total=0;
+  Object.keys(byCo).forEach(function(co){
+    var e=byCo[co],n=usedFor(co);total++;if(n)used++;
+    if(!e.loc){if(n)noLoc.push(co);return;}
+    var pr=e.loc.split("|"),st=pr[0],c=_mapCenter(st);if(!c)return;
+    var x=c[0],y=c[1];
+    if(pr[1]&&pr[2]&&st!=="AK"&&st!=="HI"){try{var q=_projGeoToMapXY(parseFloat(pr[1]),parseFloat(pr[2]));x=q[0];y=q[1];}catch(err){}}
+    pins.push({co:co,g:e.g,n:n,x:x,y:y,st:st});
   });
   var canada=pins.some(function(p){return !!CA_PATHS[p.st];});
   var vb=canada?[-100,-212,1300,812]:[0,0,960,600],k=vb[2]/960;
   var mx=Math.max.apply(null,pins.map(function(p){return p.n;}).concat([1]));
-  var paths=Object.keys(canada?MAP_PATHS:US_STATE_PATHS).map(function(a){return '<path d="'+MAP_PATHS[a]+'" fill="var(--surf3,#e8ecf0)" stroke="var(--bd,#d0d5dd)" stroke-width="'+(0.8*k).toFixed(2)+'"/>';}).join("");
+  if(only){pins=pins.filter(function(p){return p.n>0;});canada=pins.some(function(p){return !!CA_PATHS[p.st];});vb=canada?[-100,-212,1300,812]:[0,0,960,600];k=vb[2]/960;}
+  var hot={};pins.forEach(function(p){if(p.n)hot[p.st]=(hot[p.st]||0)+1;});
+  var paths=Object.keys(canada?MAP_PATHS:US_STATE_PATHS).map(function(a){return '<path d="'+MAP_PATHS[a]+'" fill="'+(only&&hot[a]?'rgba(8,127,64,.18)':'var(--surf3,#e8ecf0)')+'" stroke="var(--bd,#d0d5dd)" stroke-width="'+(0.8*k).toFixed(2)+'"/>';}).join("");
   pins.sort(function(a,b){return a.n-b.n;});   // used companies draw on top
   var dots=pins.map(function(p){
     var r=(p.n?(5+9*Math.sqrt(p.n/mx)):3.2)*k;
     var tip=p.co+" ("+p.g+") — "+(p.n?(mode==="staff"?p.n+" view"+(p.n===1?"":"s")+" by ACE staff":"is using it"):"no use in this range");
-    return '<circle cx="'+p.x.toFixed(1)+'" cy="'+p.y.toFixed(1)+'" r="'+r.toFixed(1)+'" fill="'+(p.n?'#087f40':'#94a3b8')+'" fill-opacity="'+(p.n?'.75':'.8')+'" stroke="#fff" stroke-width="'+(1.2*k).toFixed(2)+'"><title>'+_anEsc(tip)+'</title></circle>';
+    return '<circle cx="'+p.x.toFixed(1)+'" cy="'+p.y.toFixed(1)+'" r="'+r.toFixed(1)+'" fill="'+(p.n?'#087f40':'#94a3b8')+'" fill-opacity="'+(p.n?'.75':'.8')+'" stroke="#fff" stroke-width="'+(1.2*k).toFixed(2)+'"><title>'+_anEsc(tip)+'</title></circle>'+(only?'<text x="'+p.x.toFixed(1)+'" y="'+(p.y-r-2*k).toFixed(1)+'" text-anchor="middle" font-size="'+(7*k).toFixed(1)+'" font-weight="700" fill="#087f40" stroke="#fff" stroke-width="'+(2.2*k).toFixed(1)+'" paint-order="stroke" pointer-events="none">'+_anEsc(p.co.slice(0,20))+'</text>':'');
   }).join("");
+  if(only&&!pins.length)return '<div style="font-size:12px;color:var(--tx4);padding:30px 0;text-align:center">No company has signed in during this range yet, so there is nothing to place on the map. Companies appear here as soon as they sign in.</div>';
+  if(only)return '<div style="font-size:11px;color:var(--tx3);margin-bottom:8px"><b style="color:var(--g6)">'+pins.length+'</b> compan'+(pins.length===1?'y':'ies')+' signed in during this range, in '+Object.keys(hot).length+' state'+(Object.keys(hot).length===1?'':'s')+' or province'+(Object.keys(hot).length===1?'':'s')+(noLoc.length?' · no map location yet: '+_anEsc(noLoc.slice(0,6).join(", ")):'')+'</div><svg viewBox="'+vb.join(" ")+'" width="100%" style="display:block;border-radius:10px;background:var(--surf2)">'+paths+dots+'</svg>';
   var btn=function(m,l){var on=m===mode;return '<button type="button" onclick="_anSetMap(\''+m+'\')" style="font:inherit;font-size:11px;font-weight:600;padding:5px 12px;border-radius:7px;cursor:pointer;border:1px solid '+(on?'var(--n6)':'var(--bd)')+';background:'+(on?'var(--n6)':'var(--surf)')+';color:'+(on?'#fff':'var(--tx2)')+'">'+l+'</button>';};
   return '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px">'+btn("login","Companies using it themselves")+btn("staff","Companies ACE staff looked at")
     +'<span style="font-size:11px;color:var(--tx3);margin-left:auto"><b style="color:var(--g6)">'+used+'</b> of '+total+' companies '+(mode==="staff"?"viewed by staff":"signed in")+' in this range</span></div>'
@@ -18670,7 +18684,8 @@ function _anDraw(){
     +_anCard("Activity per day",chart,"margin-bottom:14px")
     +'<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:14px;margin-bottom:14px">'
     +_anCard("Most-used tabs",_anBars(d.tabs,"var(--n5)",_anTabName))+_anCard("Most-viewed groups",_anBars(d.groups,"var(--g6)"))+_anCard("Most-viewed companies",_anBars(d.companies,"var(--n4)"))+'</div>'
-    +_anCard("Where it's being used",_anMapHtml(d,_an.map||"login"),"margin-bottom:14px")
+    +_anCard("Where the companies using it are",_anMapHtml(d,"login",true),"margin-bottom:14px")
+    +_anCard("Every company: used it vs. hasn't",_anMapHtml(d,_an.map||"login"),"margin-bottom:14px")
     +_anCard("Companies that signed in themselves",coTable,"margin-bottom:14px;overflow-x:auto")
     +'<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:14px;margin-bottom:14px">'+_anCard("What companies open most",_anBars(d.coTabs,"var(--g6)",_anTabName))+_anCard("Broken links (404 page)",p404Card)+'</div>'
     +_anCard("ACE staff",people,"margin-bottom:14px;overflow-x:auto")
