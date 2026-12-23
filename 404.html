@@ -41,5 +41,9 @@ footer{text-align:center;font-size:10px;letter-spacing:.08em;text-transform:uppe
   </div>
 </main>
 <footer>ACE Peer Group · Financial Review Dashboard</footer>
+<script>
+// Tells the dashboard's owners a link was broken (just the address that was asked for, nothing about you).
+try{fetch("/api/notes",{method:"POST",keepalive:true,headers:{"content-type":"application/json"},body:JSON.stringify({op:"hit404",path:location.pathname})}).catch(function(){});}catch(e){}
+</script>
 </body>
 </html>

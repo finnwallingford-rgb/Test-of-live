@@ -18525,9 +18525,86 @@ async function _anProbe(){
     var b=document.querySelector('#tabs button.tab[data-t="analytics"]');if(b)b.style.display="";
   }catch(e){/* not one of the two logins (403) or no service: the tab simply never appears */}
 }
+
+// A company's own sign-in reports "signed in" and the tabs it opens (no numbers, no passwords) so Finn and Ian can see
+// which companies actually use the dashboard.
+var _coAn={q:[],on:false,co:"",g:"",h:""};
+function _coAnFlush(){
+  if(!_coAn.on||!_coAn.q.length)return;
+  var base=_aceSyncBase();if(!base)return;
+  var ev=_coAn.q.splice(0,40);
+  try{fetch(base+"/api/notes",{method:"POST",keepalive:true,headers:{"content-type":"application/json","x-ace-co":_coAn.h},body:JSON.stringify({op:"cotrack",co:_coAn.co,g:_coAn.g,events:ev})}).catch(function(){});}catch(e){}
+}
+function _aceCoAnStart(co,grp){
+  if(_coAn.on||IS_EXPORTED||!_aceSyncBase())return;
+  var s=null;try{s=JSON.parse(sessionStorage.getItem(_AUTH_SESSION_KEY)||"null");}catch(e){}
+  if(!s||!s.h||s.who==="ACE")return;
+  _coAn.on=true;_coAn.co=String(co||"");_coAn.g=String(grp||"");_coAn.h=s.h;
+  _coAn.q.push({a:"signin",d:""});
+  document.addEventListener("click",function(e){
+    var t=e.target&&e.target.closest?e.target.closest("#tabs button.tab[data-t]"):null;
+    if(t){_coAn.q.push({a:"tab",d:t.dataset.t});if(_coAn.q.length>=15)_coAnFlush();}
+  },true);
+  setInterval(_coAnFlush,20000);setTimeout(_coAnFlush,3000);
+  document.addEventListener("visibilitychange",function(){if(document.visibilityState==="hidden")_coAnFlush();});
+  window.addEventListener("pagehide",_coAnFlush);
+}
+// Map of every company that has a location: green = used the dashboard in this range (bigger = more), grey = hasn't.
+function _anMapHtml(d,mode){
+  var logins={},views={};
+  (d.coUse||[]).forEach(function(u){logins[u.co]=(logins[u.co]||0)+(u.logins||0)+Math.round((u.actions||0)/4);});
+  Object.keys(d.coViews||{}).forEach(function(k){views[k]=d.coViews[k];});
+  var usedFor=function(g,co){
+    if(mode==="staff")return views[g+"|"+co]||0;
+    if(logins[co])return logins[co];
+    var hit=0;Object.keys(logins).forEach(function(n){try{if(_coNameMatches(n,co))hit+=logins[n];}catch(e){}});return hit;
+  };
+  var pins=[],noLoc=[],used=0,total=0;
+  Object.keys(DB.groups||{}).forEach(function(g){
+    ((DB.groups[g]||{}).companies||[]).forEach(function(co){
+      if(co==="Average")return;
+      total++;var n=usedFor(g,co);if(n)used++;
+      var loc=ACE_LOCATIONS[g+"|"+co];if(!loc){if(n)noLoc.push(co);return;}
+      var pr=loc.split("|"),st=pr[0],c=_mapCenter(st);if(!c)return;
+      var x=c[0],y=c[1];
+      if(pr[1]&&pr[2]&&st!=="AK"&&st!=="HI"){try{var q=_projGeoToMapXY(parseFloat(pr[1]),parseFloat(pr[2]));x=q[0];y=q[1];}catch(e){}}
+      pins.push({co:co,g:g,n:n,x:x,y:y,st:st});
+    });
+  });
+  var canada=pins.some(function(p){return !!CA_PATHS[p.st];});
+  var vb=canada?[-100,-212,1300,812]:[0,0,960,600],k=vb[2]/960;
+  var mx=Math.max.apply(null,pins.map(function(p){return p.n;}).concat([1]));
+  var paths=Object.keys(canada?MAP_PATHS:US_STATE_PATHS).map(function(a){return '<path d="'+MAP_PATHS[a]+'" fill="var(--surf3,#e8ecf0)" stroke="var(--bd,#d0d5dd)" stroke-width="'+(0.8*k).toFixed(2)+'"/>';}).join("");
+  pins.sort(function(a,b){return a.n-b.n;});   // used companies draw on top
+  var dots=pins.map(function(p){
+    var r=(p.n?(5+9*Math.sqrt(p.n/mx)):3.2)*k;
+    var tip=p.co+" ("+p.g+") — "+(p.n?(mode==="staff"?p.n+" view"+(p.n===1?"":"s")+" by ACE staff":"is using it"):"no use in this range");
+    return '<circle cx="'+p.x.toFixed(1)+'" cy="'+p.y.toFixed(1)+'" r="'+r.toFixed(1)+'" fill="'+(p.n?'#087f40':'#94a3b8')+'" fill-opacity="'+(p.n?'.75':'.8')+'" stroke="#fff" stroke-width="'+(1.2*k).toFixed(2)+'"><title>'+_anEsc(tip)+'</title></circle>';
+  }).join("");
+  var btn=function(m,l){var on=m===mode;return '<button type="button" onclick="_anSetMap(\''+m+'\')" style="font:inherit;font-size:11px;font-weight:600;padding:5px 12px;border-radius:7px;cursor:pointer;border:1px solid '+(on?'var(--n6)':'var(--bd)')+';background:'+(on?'var(--n6)':'var(--surf)')+';color:'+(on?'#fff':'var(--tx2)')+'">'+l+'</button>';};
+  return '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px">'+btn("login","Companies using it themselves")+btn("staff","Companies ACE staff looked at")
+    +'<span style="font-size:11px;color:var(--tx3);margin-left:auto"><b style="color:var(--g6)">'+used+'</b> of '+total+' companies '+(mode==="staff"?"viewed by staff":"signed in")+' in this range</span></div>'
+    +'<svg viewBox="'+vb.join(" ")+'" width="100%" style="display:block;border-radius:10px;background:var(--surf2)">'+paths+dots+'</svg>'
+    +'<div style="display:flex;gap:16px;font-size:11px;color:var(--tx3);margin-top:8px;flex-wrap:wrap"><span><span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:#087f40;opacity:.75;margin-right:5px"></span>Used it (bigger = more)</span><span><span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:#94a3b8;margin-right:5px"></span>Hasn\'t used it</span>'
+    +(noLoc.length?'<span>No map location yet: '+_anEsc(noLoc.slice(0,6).join(", "))+(noLoc.length>6?" +"+(noLoc.length-6)+" more":"")+'</span>':'')+'</div>';
+}
+function _anSetMap(m){_an.map=m;_anDraw();}
+// Finn's and Ian's own sign-ins always get the tab button (the numbers themselves come from the website, which re-checks who is asking).
+function _anIsOwner(){
+  var s=null;try{s=JSON.parse(sessionStorage.getItem(_AUTH_SESSION_KEY)||"null");}catch(e){}
+  if(!s||s.who!=="ACE"||!s.h)return false;
+  if(_ACE_ADMIN_HASHES.indexOf(s.h)===1||_ACE_ADMIN_HASHES.indexOf(s.h)===2)return true;
+  var f=null;try{f=_facByHash(s.h,s.u);}catch(e){}
+  return !!(f&&/^(Finn Wallingford|Ian Hanemann)$/.test(f.name));
+}
+function _anRevealForOwners(){
+  if(!_anIsOwner())return;
+  var b=document.querySelector('#tabs button.tab[data-t="analytics"]');if(b)b.style.display="";
+}
 function renderAnalytics(){
   var root=document.getElementById("t-analytics");if(!root)return;
-  if(!_an.ok){root.innerHTML='<div style="padding:40px;text-align:center;color:var(--tx3);font-size:13px">Usage analytics are only available to Finn and Ian.</div>';return;}
+  if(!_an.ok&&_anIsOwner()&&_aceSyncBase()&&_an.started){_anLoad(_an.days);return;}
+  if(!_an.ok){root.innerHTML='<div style="padding:40px;text-align:center;color:var(--tx3);font-size:13px;line-height:1.6">'+(_anIsOwner()?'<b style="color:var(--tx)">Usage analytics live on the website.</b><br>This copy of the dashboard isn\'t connected to it, so there is nothing to show here. Open the dashboard from the website (and sign in with your own password) to see the numbers.':'Usage analytics are only available to Finn and Ian.')+'</div>';return;}
   _anFlush();
   _anLoad(_an.days);
 }
@@ -18573,6 +18650,15 @@ function _anDraw(){
     +(d.users.length?d.users.map(function(u){return '<tr><td '+td+'><b>'+_anEsc(u.name)+'</b></td><td '+td+'>'+_anEsc(u.role)+'</td><td '+td+'>'+_anAgo(u.last)+'</td><td '+td+'>'+u.daysActive+'</td><td '+td+'>'+u.sessions+'</td><td '+td+'>'+u.actions+'</td><td '+td+'>'+_anEsc(u.topTab?_anTabName(u.topTab):"-")+'</td></tr>';}).join(""):'<tr><td '+td+' colspan="7" style="color:var(--tx4)">No activity recorded in this range yet. Tracking starts the first time each person signs in after this update goes live.</td></tr>')
     +'</tbody></table>';
   var quiet=d.quiet.length?d.quiet.map(function(q){return '<span style="display:inline-block;margin:3px 6px 3px 0;padding:4px 10px;border-radius:999px;background:var(--bd2);font-size:11px;color:var(--tx2)" title="Last seen: '+_anAgo(q.last)+'">'+_anEsc(q.name)+'</span>';}).join(""):'<div style="font-size:12px;color:var(--tx4)">Everyone was active.</div>';
+  var coRows=(d.coUse||[]);
+  var coTable=coRows.length?'<table style="width:100%;border-collapse:collapse"><thead><tr><th '+th+'>Company</th><th '+th+'>Group</th><th '+th+'>Sign-ins</th><th '+th+'>Days active</th><th '+th+'>Last seen</th><th '+th+'>Most-used tab</th></tr></thead><tbody>'
+    +coRows.map(function(u){return '<tr><td '+td+'><b>'+_anEsc(u.co)+'</b></td><td '+td+'>'+_anEsc(u.g)+'</td><td '+td+'>'+u.logins+'</td><td '+td+'>'+u.daysActive+'</td><td '+td+'>'+_anAgo(u.last)+'</td><td '+td+'>'+_anEsc(u.topTab?_anTabName(u.topTab):"—")+'</td></tr>';}).join("")+'</tbody></table>'
+    :'<div style="font-size:12px;color:var(--tx4);padding:8px 0">No company has signed in during this range yet. Company sign-ins start showing here once the update is live.</div>';
+  var p4=d.p404||{total:0,daily:[],paths:[]};
+  var p4mx=Math.max.apply(null,(p4.daily||[]).map(function(x){return x.n;}).concat([1]));
+  var p404Card=p4.total?'<div style="display:flex;align-items:flex-end;gap:2px;height:60px;margin-bottom:8px">'+p4.daily.map(function(x){return '<div title="'+_anEsc(x.d)+': '+x.n+'" style="flex:1;min-width:1px;height:'+(x.n?Math.max(6,Math.round(x.n/p4mx*100)):1)+'%;background:'+(x.n?'var(--am,#e08c00)':'var(--bd2)')+';border-radius:2px 2px 0 0"></div>';}).join("")+'</div>'+_anBars(p4.paths,"var(--am,#e08c00)")
+    :'<div style="font-size:12px;color:var(--tx4);padding:8px 0">No one has hit a broken link in this range.</div>';
+  var wrapLbl=function(t){return t;};
   var verb={signin:"signed in",tab:"opened",group:"viewed group",company:"viewed company",download:"downloaded",export:"exported",error:"hit an error:"};
   var feed=d.recent.length?d.recent.map(function(r){
     var what=r.a==="tab"?_anTabName(r.d):(r.a==="company"?r.d+(r.g?" ("+r.g+")":""):r.d);
@@ -18580,11 +18666,14 @@ function _anDraw(){
   var errs=d.errorsRecent.length?d.errorsRecent.map(function(r){return '<div style="font-size:12px;padding:4px 0;color:var(--re)">'+_anAgo(r.at)+' · '+_anEsc(r.who)+' · '+_anEsc(r.d)+'</div>';}).join(""):'<div style="font-size:12px;color:var(--tx4)">No errors reported.</div>';
   root.innerHTML='<div style="padding:4px 2px 30px">'
     +'<div style="display:flex;align-items:flex-end;justify-content:space-between;flex-wrap:wrap;gap:10px;margin-bottom:14px"><div><div style="font-size:18px;font-weight:800;color:var(--tx)">Usage Analytics</div><div style="font-size:11px;color:var(--tx3);margin-top:2px">Only visible to Finn and Ian · counts of who opened what, never financial numbers · days are UTC</div></div><div style="display:flex;gap:6px;align-items:center">'+rangeBtns+'<button type="button" onclick="_anLoad(_an.days)" style="font:inherit;font-size:11px;font-weight:600;padding:5px 12px;border-radius:7px;cursor:pointer;border:1px solid var(--bd);background:var(--surf);color:var(--tx2)">Refresh</button></div></div>'
-    +'<div style="display:flex;gap:12px;flex-wrap:wrap;margin-bottom:14px">'+tile("Sign-ins",d.totals.signins,"var(--n5)")+tile("Actions",d.totals.actions,"var(--n4)")+tile("Active people",d.totals.activeUsers,"var(--g6)")+tile("Errors",d.totals.errors,d.totals.errors?"var(--re)":"var(--g3)")+'</div>'
+    +'<div style="display:flex;gap:12px;flex-wrap:wrap;margin-bottom:14px">'+tile("Sign-ins",d.totals.signins,"var(--n5)")+tile("Actions",d.totals.actions,"var(--n4)")+tile("Active people",d.totals.activeUsers,"var(--g6)")+tile("Companies signed in",(d.coUse||[]).length,"var(--g5)")+tile("Errors",d.totals.errors,d.totals.errors?"var(--re)":"var(--g3)")+tile("Broken-link (404) hits",(d.p404||{}).total||0,((d.p404||{}).total)?"var(--am,#e08c00)":"var(--g3)")+'</div>'
     +_anCard("Activity per day",chart,"margin-bottom:14px")
     +'<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:14px;margin-bottom:14px">'
     +_anCard("Most-used tabs",_anBars(d.tabs,"var(--n5)",_anTabName))+_anCard("Most-viewed groups",_anBars(d.groups,"var(--g6)"))+_anCard("Most-viewed companies",_anBars(d.companies,"var(--n4)"))+'</div>'
-    +_anCard("People",people,"margin-bottom:14px;overflow-x:auto")
+    +_anCard("Where it's being used",_anMapHtml(d,_an.map||"login"),"margin-bottom:14px")
+    +_anCard("Companies that signed in themselves",coTable,"margin-bottom:14px;overflow-x:auto")
+    +'<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:14px;margin-bottom:14px">'+_anCard("What companies open most",_anBars(d.coTabs,"var(--g6)",_anTabName))+_anCard("Broken links (404 page)",p404Card)+'</div>'
+    +_anCard("ACE staff",people,"margin-bottom:14px;overflow-x:auto")
     +'<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:14px">'
     +_anCard("Not active in this range",quiet)+_anCard("Recent activity",feed,"max-height:380px;overflow-y:auto")+_anCard("Recent errors",errs)+'</div>'
     +'</div>';
@@ -18803,7 +18892,7 @@ function _authEnter(who,grp){
     _aceSharedToast("Couldn't load the newest shared data from the website ("+window._aceSharedErr.slice(0,90)+"). Showing the data built into this page"+(q?" ("+q+")":"")+".",true);
     var t=document.getElementById("aceSharedToast");if(t){clearTimeout(t._h);t.style.maxWidth="440px";t._h=setTimeout(function(){t.remove();},20000);}
   },900);}
-  if(who==="ACE"){if(gate)gate.style.display="none";if(grp&&DB.groups[grp])S.group=grp;init();_authLabelSignOut();try{_aceAnStart();}catch(e){console.error(e);}if(window.ACE_MKT)_aceMarketingOnly();
+  if(who==="ACE"){if(gate)gate.style.display="none";if(grp&&DB.groups[grp])S.group=grp;init();_authLabelSignOut();try{_aceAnStart();}catch(e){console.error(e);}try{_anRevealForOwners();}catch(e){console.error(e);}if(window.ACE_MKT)_aceMarketingOnly();
     // A facilitator's left group menu lists only their own groups (Overall stays first).
     if(window.FAC_GROUPS&&window.ACE_FACILITATOR){try{rebuildGSel();buildCSel();}catch(e){console.error(e);}}
     try{if(window.ACE_ADMIN===true&&localStorage.getItem("acesync_pending")==="1")setTimeout(function(){_acePushShared(true);},2500);}catch(e){}
@@ -18830,6 +18919,7 @@ function _authEnter(who,grp){
   // A signed-in company only views its dashboard — no ACE tools (export, download, sync).
   ["expDropWrap","dlBtn","refreshBtn","liveSyncBtn","liveSyncRefreshBtn","liveSyncStatus","uploadBtn","upBtn"].forEach(function(id){var el=document.getElementById(id);if(el)el.style.display="none";});
   try{_coMsgInit();}catch(e){}
+  try{_aceCoAnStart(match.co,grp||(match.groups||[])[0]);}catch(e){console.error(e);}
   var ls=document.getElementById("liveSyncBtn");if(ls&&ls.parentNode&&ls.parentNode.style)ls.parentNode.style.display="none";
   return true;
 }

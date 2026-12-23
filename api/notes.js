@@ -214,6 +214,7 @@ async function anTrack(store, who, events, now) {
   f.days = f.days || {}; f.recent = f.recent || [];
   const iso = new Date(now).toISOString(), day = iso.slice(0, 10);
   const b = (f.days[day] = f.days[day] || { n: 0, a: {}, t: {}, g: {}, c: {}, e: 0 });
+  b.cv = b.cv || {};
   let n = 0;
   for (const ev of list) {
     const a = anClean(ev && ev.a, 20);
@@ -222,7 +223,7 @@ async function anTrack(store, who, events, now) {
     b.n++; n++; anBump(b.a, a);
     if (a === "tab") anBump(b.t, d);
     if (a === "group") anBump(b.g, d);
-    if (a === "company") { anBump(b.c, d); if (g) anBump(b.g, g); }
+    if (a === "company") { anBump(b.c, d); if (g) anBump(b.g, g); anBump(b.cv, g + "|" + d); }
     if (a === "error") b.e++;
     f.recent.push({ at: iso, a, d, g, c });
   }
@@ -233,6 +234,45 @@ async function anTrack(store, who, events, now) {
   Object.keys(f.days).forEach((k) => { if (k < cut) delete f.days[k]; });
   await store.write("an|" + who.id, f);
   return { code: 200, ok: true, n };
+}
+
+// ── Company sign-ins and 404 hits (no staff password involved) ─────────────────────────────
+// A company's own browser reports "signed in" / "opened <tab>" with its sign-in hash in x-ace-co; the 404 page
+// reports a broken link. Nobody can read these back except Finn and Ian (the summary above). All of it lives in one
+// small file with hard caps, so a stranger posting junk can't grow it without limit.
+const AN_CO_MAX = 400, AN_PATH_MAX = 100;
+async function anPublic(store, op, body, coHash, now) {
+  const iso = new Date(now).toISOString(), day = iso.slice(0, 10);
+  const f = (await store.read("an|public")) || {};
+  f.p404 = f.p404 || { days: {}, paths: {} }; f.cos = f.cos || {};
+  if (op === "hit404") {
+    let p = anClean(String(body && body.path || "/").split(/[?#]/)[0], 80) || "/";
+    f.p404.days[day] = (f.p404.days[day] || 0) + 1;
+    if (f.p404.paths[p] || Object.keys(f.p404.paths).length < AN_PATH_MAX) f.p404.paths[p] = (f.p404.paths[p] || 0) + 1;
+    f.p404.last = iso;
+  } else {
+    if (!/^[0-9a-f]{64}$/i.test(String(coHash || ""))) return { code: 401, error: "not a company sign-in" };
+    const name = anClean(body && body.co, 120);
+    if (!name) return { code: 400, error: "no company" };
+    if (!f.cos[name] && Object.keys(f.cos).length >= AN_CO_MAX) return { code: 200, ok: true, n: 0 };
+    const c = (f.cos[name] = f.cos[name] || { days: {} });
+    c.g = anClean(body && body.g, 80) || c.g || "";
+    const b = (c.days[day] = c.days[day] || { s: 0, n: 0, t: {} });
+    let n = 0;
+    for (const ev of (Array.isArray(body && body.events) ? body.events : []).slice(0, 40)) {
+      const a = anClean(ev && ev.a, 20);
+      if (a === "signin") { b.s++; b.n++; n++; }
+      else if (a === "tab") { b.n++; n++; anBump(b.t, anClean(ev.d, 80)); }
+    }
+    if (!n) return { code: 200, ok: true, n: 0 };
+    c.last = iso;
+    const cut = new Date(now - AN_KEEP_DAYS * 864e5).toISOString().slice(0, 10);
+    Object.keys(c.days).forEach((k) => { if (k < cut) delete c.days[k]; });
+  }
+  const cut2 = new Date(now - AN_KEEP_DAYS * 864e5).toISOString().slice(0, 10);
+  Object.keys(f.p404.days).forEach((k) => { if (k < cut2) delete f.p404.days[k]; });
+  await store.write("an|public", f);
+  return { code: 200, ok: true };
 }
 function anPeople() {
   const people = [];
@@ -246,12 +286,13 @@ async function anSummary(store, days) {
   const now = Date.now();
   const people = anPeople();
   const files = await Promise.all(people.map((p) => store.read("an|" + p.id).catch(() => null)));
+  const pub = (await store.read("an|public").catch(() => null)) || {};
   const dayKeys = [];
   for (let i = days - 1; i >= 0; i--) dayKeys.push(new Date(now - i * 864e5).toISOString().slice(0, 10));
   const set = new Set(dayKeys);
   const daily = dayKeys.map((d) => ({ d, actions: 0, signins: 0, users: 0 }));
   const di = {}; daily.forEach((x, i) => (di[x.d] = i));
-  const tabs = {}, groups = {}, companies = {}, acts = {};
+  const tabs = {}, groups = {}, companies = {}, acts = {}, coViews = {};
   const users = [], quiet = [], recent = [];
   let errors = 0, signins = 0, actions = 0;
   const add = (o, k, v) => { o[k] = (o[k] || 0) + v; };
@@ -268,6 +309,7 @@ async function anSummary(store, days) {
         Object.keys(b.t || {}).forEach((k) => { add(tabs, k, b.t[k]); add(mytabs, k, b.t[k]); });
         Object.keys(b.g || {}).forEach((k) => add(groups, k, b.g[k]));
         Object.keys(b.c || {}).forEach((k) => add(companies, k, b.c[k]));
+        Object.keys(b.cv || {}).forEach((k) => add(coViews, k, b.cv[k]));
         Object.keys(b.a || {}).forEach((k) => add(acts, k, b.a[k]));
         errors += b.e || 0;
       });
@@ -277,6 +319,21 @@ async function anSummary(store, days) {
     u.topTab = Object.keys(mytabs).sort((a, b) => mytabs[b] - mytabs[a])[0] || "";
     if (u.actions) users.push(u); else if (p.role !== "viewer" || f) quiet.push({ name: p.name, role: p.role, last: u.last });
   });
+  // Companies that signed in themselves
+  const coUse = [], coTabs = {};
+  Object.keys(pub.cos || {}).forEach((name) => {
+    const c = pub.cos[name], mt = {};
+    let logins = 0, acts2 = 0, daysActive = 0;
+    Object.keys(c.days || {}).forEach((d) => {
+      if (!set.has(d)) return;
+      const b = c.days[d]; daysActive++; logins += b.s || 0; acts2 += b.n || 0;
+      Object.keys(b.t || {}).forEach((k) => { add(mt, k, b.t[k]); add(coTabs, k, b.t[k]); });
+    });
+    if (logins || acts2) coUse.push({ co: name, g: c.g || "", logins, actions: acts2, daysActive, last: c.last || null, topTab: Object.keys(mt).sort((a, b) => mt[b] - mt[a])[0] || "" });
+  });
+  coUse.sort((a, b) => b.logins - a.logins || b.actions - a.actions);
+  const p4 = pub.p404 || { days: {}, paths: {} };
+  let p4total = 0; const p4daily = dayKeys.map((d) => { const v = p4.days[d] || 0; p4total += v; return { d, n: v }; });
   const top = (o, n) => Object.keys(o).sort((a, b) => o[b] - o[a]).slice(0, n).map((k) => [k, o[k]]);
   users.sort((a, b) => b.actions - a.actions);
   recent.sort((a, b) => String(b.at).localeCompare(String(a.at)));
@@ -284,6 +341,8 @@ async function anSummary(store, days) {
     days, since: dayKeys[0], daily,
     totals: { signins, actions, activeUsers: users.length, errors },
     tabs: top(tabs, 20), groups: top(groups, 20), companies: top(companies, 20), actions: acts,
+    coUse, coViews, coTabs: Object.keys(coTabs).sort((a, b) => coTabs[b] - coTabs[a]).slice(0, 12).map((k) => [k, coTabs[k]]),
+    p404: { total: p4total, daily: p4daily, paths: Object.keys(p4.paths || {}).sort((a, b) => p4.paths[b] - p4.paths[a]).slice(0, 12).map((k) => [k, p4.paths[k]]), last: p4.last || null },
     users, quiet, recent: recent.slice(0, 60), errorsRecent: recent.filter((r) => r.a === "error").slice(0, 15),
   };
 }
@@ -390,6 +449,13 @@ async function handle(req, res, store) {
   if (req.method === "GET" && !req.headers["x-ace-user"] && req.headers["x-ace-co"]) {
     return send(res, 200, { messages: await listCompanyMessages(store, req.headers["x-ace-co"]) });
   }
+  if (req.method === "POST" && !req.headers["x-ace-user"]) {
+    let pb;
+    try { pb = await readJson(req); } catch (e) { return send(res, e.code || 400, { error: e.message }); }
+    if (pb && pb.op === "hit404") { const o = await anPublic(store, "hit404", pb, "", Date.now()); return send(res, o.code, o); }
+    if (pb && pb.op === "cotrack") { const o = await anPublic(store, "cotrack", pb, req.headers["x-ace-co"], Date.now()); return send(res, o.code, o); }
+    return send(res, 401, { error: "sign in as an ACE admin or facilitator" });
+  }
   const who = identify(req.headers["x-ace-user"], req.headers["x-ace-name"]);
   if (!who) return send(res, 401, { error: "sign in as an ACE admin or facilitator" });
   if (req.method === "GET" && String(req.url || "").indexOf("an=1") !== -1) {
@@ -438,4 +504,4 @@ module.exports = async function (req, res) {
     if (!res.headersSent) send(res, 500, { error: String((e && e.message) || e) });
   }
 };
-module.exports._test = { anTrack, anSummary, listCompanyMessages, ADMIN_HASHES, RETIRED, identify, listNotes, applyOp, handle, canComment, FACILITATORS, authorIds };
+module.exports._test = { anPublic, anTrack, anSummary, listCompanyMessages, ADMIN_HASHES, RETIRED, identify, listNotes, applyOp, handle, canComment, FACILITATORS, authorIds };
