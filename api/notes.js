@@ -240,39 +240,72 @@ async function anTrack(store, who, events, now) {
 // A company's own browser reports "signed in" / "opened <tab>" with its sign-in hash in x-ace-co; the 404 page
 // reports a broken link. Nobody can read these back except Finn and Ian (the summary above). All of it lives in one
 // small file with hard caps, so a stranger posting junk can't grow it without limit.
-const AN_CO_MAX = 400, AN_PATH_MAX = 100;
+const AN_PATH_MAX = 100, AN_SHARDS = 64, AN_SHARD_CAP = 12;   // up to 64 x 12 = 768 company names
+function coShard(name) { let h = 0; for (let i = 0; i < name.length; i++) h = (h * 31 + name.charCodeAt(i)) >>> 0; return h % AN_SHARDS; }
+// Each company has its OWN file (so two companies signing in at the same moment can never overwrite each other), plus a
+// small name directory split into 64 pieces so the summary can find them all. A name missing from the directory
+// (a rare simultaneous write) is put back the next time that company reports.
 async function anPublic(store, op, body, coHash, now) {
   const iso = new Date(now).toISOString(), day = iso.slice(0, 10);
-  const f = (await store.read("an|public")) || {};
-  f.p404 = f.p404 || { days: {}, paths: {} }; f.cos = f.cos || {};
+  const cut = new Date(now - AN_KEEP_DAYS * 864e5).toISOString().slice(0, 10);
   if (op === "hit404") {
-    let p = anClean(String(body && body.path || "/").split(/[?#]/)[0], 80) || "/";
+    const f = (await store.read("an|public")) || {};
+    f.p404 = f.p404 || { days: {}, pd: {} }; f.p404.pd = f.p404.pd || {};
+    const p = anClean(String(body && body.path || "/").split(/[?#]/)[0], 80) || "/";
     f.p404.days[day] = (f.p404.days[day] || 0) + 1;
-    if (f.p404.paths[p] || Object.keys(f.p404.paths).length < AN_PATH_MAX) f.p404.paths[p] = (f.p404.paths[p] || 0) + 1;
+    const pdd = (f.p404.pd[day] = f.p404.pd[day] || {});
+    if (pdd[p] || Object.keys(pdd).length < AN_PATH_MAX) pdd[p] = (pdd[p] || 0) + 1;
     f.p404.last = iso;
-  } else {
-    if (!/^[0-9a-f]{64}$/i.test(String(coHash || ""))) return { code: 401, error: "not a company sign-in" };
-    const name = anClean(body && body.co, 120);
-    if (!name) return { code: 400, error: "no company" };
-    if (!f.cos[name] && Object.keys(f.cos).length >= AN_CO_MAX) return { code: 200, ok: true, n: 0 };
-    const c = (f.cos[name] = f.cos[name] || { days: {} });
-    c.g = anClean(body && body.g, 80) || c.g || "";
-    const b = (c.days[day] = c.days[day] || { s: 0, n: 0, t: {} });
-    let n = 0;
-    for (const ev of (Array.isArray(body && body.events) ? body.events : []).slice(0, 40)) {
-      const a = anClean(ev && ev.a, 20);
-      if (a === "signin") { b.s++; b.n++; n++; }
-      else if (a === "tab") { b.n++; n++; anBump(b.t, anClean(ev.d, 80)); }
-    }
-    if (!n) return { code: 200, ok: true, n: 0 };
-    c.last = iso;
-    const cut = new Date(now - AN_KEEP_DAYS * 864e5).toISOString().slice(0, 10);
-    Object.keys(c.days).forEach((k) => { if (k < cut) delete c.days[k]; });
+    Object.keys(f.p404.days).forEach((k) => { if (k < cut) delete f.p404.days[k]; });
+    Object.keys(f.p404.pd).forEach((k) => { if (k < cut) delete f.p404.pd[k]; });
+    await store.write("an|public", f);
+    return { code: 200, ok: true };
   }
-  const cut2 = new Date(now - AN_KEEP_DAYS * 864e5).toISOString().slice(0, 10);
-  Object.keys(f.p404.days).forEach((k) => { if (k < cut2) delete f.p404.days[k]; });
-  await store.write("an|public", f);
-  return { code: 200, ok: true };
+  if (!/^[0-9a-f]{64}$/i.test(String(coHash || ""))) return { code: 401, error: "not a company sign-in" };
+  const name = anClean(body && body.co, 120);
+  if (!name) return { code: 400, error: "no company" };
+  const dirKey = "andir|" + coShard(name);
+  const dir = (await store.read(dirKey)) || { names: [] };
+  const known = dir.names.indexOf(name) !== -1;
+  if (!known && dir.names.length >= AN_SHARD_CAP) return { code: 200, ok: true, n: 0 };
+  const c = (await store.read("anco|" + name)) || { days: {} };
+  c.days = c.days || {};
+  c.g = anClean(body && body.g, 80) || c.g || "";
+  const b = (c.days[day] = c.days[day] || { s: 0, n: 0, t: {} });
+  let n = 0;
+  for (const ev of (Array.isArray(body && body.events) ? body.events : []).slice(0, 40)) {
+    const a = anClean(ev && ev.a, 20);
+    if (a === "signin") { b.s++; b.n++; n++; }
+    else if (a === "tab") { b.n++; n++; anBump(b.t, anClean(ev.d, 80)); }
+  }
+  if (!n) return { code: 200, ok: true, n: 0 };
+  c.last = iso;
+  Object.keys(c.days).forEach((k) => { if (k < cut) delete c.days[k]; });
+  await store.write("anco|" + name, c);
+  if (!known) { dir.names.push(name); await store.write(dirKey, dir); }
+  return { code: 200, ok: true, n };
+}
+// Everything company-related and 404-related, gathered from the per-company files (plus the older single file, if it holds anything).
+async function anLoadPub(store) {
+  const legacy = (await store.read("an|public").catch(() => null)) || {};
+  const dirs = await Promise.all(Array.from({ length: AN_SHARDS }, (_, i) => store.read("andir|" + i).catch(() => null)));
+  const names = [];
+  dirs.forEach((d) => (d && d.names || []).forEach((nm) => { if (names.indexOf(nm) === -1) names.push(nm); }));
+  const cos = {};
+  for (let i = 0; i < names.length; i += 40) {
+    const part = await Promise.all(names.slice(i, i + 40).map((nm) => store.read("anco|" + nm).catch(() => null)));
+    part.forEach((f, j) => { if (f) cos[names[i + j]] = f; });
+  }
+  Object.keys(legacy.cos || {}).forEach((nm) => {
+    if (!cos[nm]) { cos[nm] = legacy.cos[nm]; return; }
+    const a = cos[nm], l = legacy.cos[nm];
+    Object.keys(l.days || {}).forEach((d) => {
+      const x = (a.days[d] = a.days[d] || { s: 0, n: 0, t: {} }), y = l.days[d];
+      x.s += y.s || 0; x.n += y.n || 0; Object.keys(y.t || {}).forEach((k) => (x.t[k] = (x.t[k] || 0) + y.t[k]));
+    });
+    if (String(l.last || "") > String(a.last || "")) a.last = l.last;
+  });
+  return { cos, p404: legacy.p404 || { days: {}, pd: {} } };
 }
 function anPeople() {
   const people = [];
@@ -311,7 +344,7 @@ async function anSummaryScoped(store, days, who) {
   const dayKeys = [];
   for (let i = days - 1; i >= 0; i--) dayKeys.push(new Date(now - i * 864e5).toISOString().slice(0, 10));
   const set = new Set(dayKeys);
-  const pub = (await store.read("an|public").catch(() => null)) || {};
+  const pub = await anLoadPub(store);
   const part = anCompanyPart(pub, set, dayKeys, groupOK);
   // what ACE staff looked at, limited to these groups
   const coViews = {};
@@ -330,7 +363,7 @@ async function anSummary(store, days) {
   const now = Date.now();
   const people = anPeople();
   const files = await Promise.all(people.map((p) => store.read("an|" + p.id).catch(() => null)));
-  const pub = (await store.read("an|public").catch(() => null)) || {};
+  const pub = await anLoadPub(store);
   const dayKeys = [];
   for (let i = days - 1; i >= 0; i--) dayKeys.push(new Date(now - i * 864e5).toISOString().slice(0, 10));
   const set = new Set(dayKeys);
@@ -377,6 +410,8 @@ async function anSummary(store, days) {
   });
   coUse.sort((a, b) => b.logins - a.logins || b.actions - a.actions);
   const p4 = pub.p404 || { days: {}, paths: {} };
+  const p4paths = {};
+  Object.keys(p4.pd || {}).forEach((d) => { if (!set.has(d)) return; Object.keys(p4.pd[d]).forEach((k) => add(p4paths, k, p4.pd[d][k])); });
   let p4total = 0; const p4daily = dayKeys.map((d) => { const v = p4.days[d] || 0; p4total += v; return { d, n: v }; });
   const top = (o, n) => Object.keys(o).sort((a, b) => o[b] - o[a]).slice(0, n).map((k) => [k, o[k]]);
   users.sort((a, b) => b.actions - a.actions);
@@ -386,7 +421,7 @@ async function anSummary(store, days) {
     totals: { signins, actions, activeUsers: users.length, errors },
     tabs: top(tabs, 20), groups: top(groups, 20), companies: top(companies, 20), actions: acts,
     coUse, coViews, coTabs: Object.keys(coTabs).sort((a, b) => coTabs[b] - coTabs[a]).slice(0, 12).map((k) => [k, coTabs[k]]),
-    p404: { total: p4total, daily: p4daily, paths: Object.keys(p4.paths || {}).sort((a, b) => p4.paths[b] - p4.paths[a]).slice(0, 12).map((k) => [k, p4.paths[k]]), last: p4.last || null },
+    p404: { total: p4total, daily: p4daily, paths: Object.keys(p4paths).sort((a, b) => p4paths[b] - p4paths[a]).slice(0, 12).map((k) => [k, p4paths[k]]), last: p4.last || null },
     users, quiet, recent: recent.slice(0, 60), errorsRecent: recent.filter((r) => r.a === "error").slice(0, 15),
   };
 }
