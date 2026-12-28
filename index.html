@@ -18485,12 +18485,12 @@ function _anFlush(){
   if(!_an.started||!_an.q.length)return;
   var base=_aceSyncBase();if(!base)return;
   var ev=_an.q.splice(0,40);
-  try{fetch(base+"/api/notes",{method:"POST",keepalive:true,headers:_anHeaders(true),body:JSON.stringify({op:"track",events:ev})}).catch(function(){});}catch(e){}
+  try{return fetch(base+"/api/notes",{method:"POST",keepalive:true,headers:_anHeaders(true),body:JSON.stringify({op:"track",events:ev})}).catch(function(){});}catch(e){}
 }
 function _aceAnStart(){
   if(_an.started||typeof _notesAllowed!=="function"||!_notesAllowed()||IS_EXPORTED)return;
   if(!_aceSyncBase()||!_notesPw())return;
-  _an.started=true;
+  _an.started=true;_an.data=null;   // nothing cached from an earlier visit: every sign-in starts from fresh totals
   var role=window.ACE_ADMIN?"admin":(window.ACE_FACILITATOR?"facilitator":"viewer");
   _anPush("signin",role);
   document.addEventListener("click",function(e){
@@ -18563,7 +18563,9 @@ function _anMapHtml(d,mode,only){
   };
   // One pin per company, even when it sits in several groups (the LC groups repeat companies): use the group it signed in under if it has a location there.
   var byCo={};
+  var _gl=d.scoped&&d.groups&&d.groups[0]!=="*"?d.groups.map(function(x){return String(x).toLowerCase().replace(/[^a-z0-9]+/g,"");}):null;
   Object.keys(DB.groups||{}).forEach(function(g){
+    if(_gl&&_gl.indexOf(String(g).toLowerCase().replace(/[^a-z0-9]+/g,""))===-1)return;
     ((DB.groups[g]||{}).companies||[]).forEach(function(co){
       if(co==="Average")return;
       var e=byCo[co]=byCo[co]||{g:null,loc:null};
@@ -18612,15 +18614,16 @@ function _anIsOwner(){
   return !!(f&&/^(Finn Wallingford|Ian Hanemann)$/.test(f.name));
 }
 function _anRevealForOwners(){
-  if(!_anIsOwner())return;
+  if(!_anIsOwner()&&!window.ACE_FACILITATOR)return;
   var b=document.querySelector('#tabs button.tab[data-t="analytics"]');if(b)b.style.display="";
 }
 function renderAnalytics(){
   var root=document.getElementById("t-analytics");if(!root)return;
-  if(!_an.ok&&_anIsOwner()&&_aceSyncBase()&&_an.started){_anLoad(_an.days);return;}
-  if(!_an.ok){root.innerHTML='<div style="padding:40px;text-align:center;color:var(--tx3);font-size:13px;line-height:1.6">'+(_anIsOwner()?'<b style="color:var(--tx)">Usage analytics live on the website.</b><br>This copy of the dashboard isn\'t connected to it, so there is nothing to show here. Open the dashboard from the website (and sign in with your own password) to see the numbers.':'Usage analytics are only available to Finn and Ian.')+'</div>';return;}
-  _anFlush();
-  _anLoad(_an.days);
+  if(!_an.ok&&(_anIsOwner()||window.ACE_FACILITATOR)&&_aceSyncBase()&&_an.started){_anLoad(_an.days);return;}
+  if(!_an.ok){root.innerHTML='<div style="padding:40px;text-align:center;color:var(--tx3);font-size:13px;line-height:1.6">'+((_anIsOwner()||window.ACE_FACILITATOR)?'<b style="color:var(--tx)">Usage analytics live on the website.</b><br>This copy of the dashboard isn\'t connected to it, so there is nothing to show here. Open the dashboard from the website (and sign in with your own password) to see the numbers.':'Usage analytics are only available to ACE facilitators.')+'</div>';return;}
+  // Send what this browser has done so far first, so your own latest clicks are in the numbers, then fetch fresh totals.
+  Promise.resolve(_anFlush()).then(function(){_anLoad(_an.days);});
+  if(!_an.timer)_an.timer=setInterval(function(){if(S.tab==="analytics"&&!document.hidden)_anLoad(_an.days);},60000);   // keeps it current while you leave the tab open
 }
 async function _anLoad(days){
   var root=document.getElementById("t-analytics");if(!root||_an.busy)return;
@@ -18679,18 +18682,18 @@ function _anDraw(){
     return '<div style="display:flex;gap:10px;font-size:12px;padding:5px 0;border-bottom:1px solid var(--bd2)"><div style="flex:0 0 86px;color:var(--tx4)">'+_anAgo(r.at)+'</div><div><b>'+_anEsc(r.who)+'</b> '+(verb[r.a]||r.a)+' '+_anEsc(what)+'</div></div>';}).join(""):'<div style="font-size:12px;color:var(--tx4)">No activity yet.</div>';
   var errs=d.errorsRecent.length?d.errorsRecent.map(function(r){return '<div style="font-size:12px;padding:4px 0;color:var(--re)">'+_anAgo(r.at)+' · '+_anEsc(r.who)+' · '+_anEsc(r.d)+'</div>';}).join(""):'<div style="font-size:12px;color:var(--tx4)">No errors reported.</div>';
   root.innerHTML='<div style="padding:4px 2px 30px">'
-    +'<div style="display:flex;align-items:flex-end;justify-content:space-between;flex-wrap:wrap;gap:10px;margin-bottom:14px"><div><div style="font-size:18px;font-weight:800;color:var(--tx)">Usage Analytics</div><div style="font-size:11px;color:var(--tx3);margin-top:2px">Only visible to Finn and Ian · counts of who opened what, never financial numbers · days are UTC</div></div><div style="display:flex;gap:6px;align-items:center">'+rangeBtns+'<button type="button" onclick="_anLoad(_an.days)" style="font:inherit;font-size:11px;font-weight:600;padding:5px 12px;border-radius:7px;cursor:pointer;border:1px solid var(--bd);background:var(--surf);color:var(--tx2)">Refresh</button></div></div>'
-    +'<div style="display:flex;gap:12px;flex-wrap:wrap;margin-bottom:14px">'+tile("Sign-ins",d.totals.signins,"var(--n5)")+tile("Actions",d.totals.actions,"var(--n4)")+tile("Active people",d.totals.activeUsers,"var(--g6)")+tile("Companies signed in",(d.coUse||[]).length,"var(--g5)")+tile("Errors",d.totals.errors,d.totals.errors?"var(--re)":"var(--g3)")+tile("Broken-link (404) hits",(d.p404||{}).total||0,((d.p404||{}).total)?"var(--am,#e08c00)":"var(--g3)")+'</div>'
-    +_anCard("Activity per day",chart,"margin-bottom:14px")
-    +'<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:14px;margin-bottom:14px">'
-    +_anCard("Most-used tabs",_anBars(d.tabs,"var(--n5)",_anTabName))+_anCard("Most-viewed groups",_anBars(d.groups,"var(--g6)"))+_anCard("Most-viewed companies",_anBars(d.companies,"var(--n4)"))+'</div>'
+    +'<div style="display:flex;align-items:flex-end;justify-content:space-between;flex-wrap:wrap;gap:10px;margin-bottom:14px"><div><div style="font-size:18px;font-weight:800;color:var(--tx)">Usage Analytics</div><div style="font-size:11px;color:var(--tx3);margin-top:2px">'+(d.scoped?'Companies in '+(d.groups&&d.groups[0]==='*'?'all groups':'your groups ('+_anEsc((d.groups||[]).join(', '))+')')+' only · counts of who opened what, never financial numbers · days are UTC':'Counts of who opened what, never financial numbers · days are UTC')+'</div></div><div style="display:flex;gap:6px;align-items:center">'+rangeBtns+'<button type="button" onclick="_anLoad(_an.days)" style="font:inherit;font-size:11px;font-weight:600;padding:5px 12px;border-radius:7px;cursor:pointer;border:1px solid var(--bd);background:var(--surf);color:var(--tx2)">Refresh</button></div></div>'
+    +'<div style="display:flex;gap:12px;flex-wrap:wrap;margin-bottom:14px">'+(d.scoped?tile("Companies signed in",(d.coUse||[]).length,"var(--g5)")+tile("Company sign-ins",d.totals.signins,"var(--n5)")+tile("Company actions",d.totals.actions,"var(--n4)"):tile("Sign-ins",d.totals.signins,"var(--n5)")+tile("Actions",d.totals.actions,"var(--n4)")+tile("Active people",d.totals.activeUsers,"var(--g6)")+tile("Companies signed in",(d.coUse||[]).length,"var(--g5)")+tile("Errors",d.totals.errors,d.totals.errors?"var(--re)":"var(--g3)")+tile("Broken-link (404) hits",(d.p404||{}).total||0,((d.p404||{}).total)?"var(--am,#e08c00)":"var(--g3)"))+'</div>'
+    +_anCard(d.scoped?"Company activity per day":"Activity per day",chart,"margin-bottom:14px")
+    +(d.scoped?"":'<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:14px;margin-bottom:14px">'
+    +_anCard("Most-used tabs",_anBars(d.tabs,"var(--n5)",_anTabName))+_anCard("Most-viewed groups",_anBars(d.groups,"var(--g6)"))+_anCard("Most-viewed companies",_anBars(d.companies,"var(--n4)"))+'</div>')
     +_anCard("Where the companies using it are",_anMapHtml(d,"login",true),"margin-bottom:14px")
     +_anCard("Every company: used it vs. hasn't",_anMapHtml(d,_an.map||"login"),"margin-bottom:14px")
     +_anCard("Companies that signed in themselves",coTable,"margin-bottom:14px;overflow-x:auto")
-    +'<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:14px;margin-bottom:14px">'+_anCard("What companies open most",_anBars(d.coTabs,"var(--g6)",_anTabName))+_anCard("Broken links (404 page)",p404Card)+'</div>'
-    +_anCard("ACE staff",people,"margin-bottom:14px;overflow-x:auto")
+    +'<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:14px;margin-bottom:14px">'+_anCard("What companies open most",_anBars(d.coTabs,"var(--g6)",_anTabName))+(d.scoped?"":_anCard("Broken links (404 page)",p404Card))+'</div>'
+    +(d.scoped?"":_anCard("ACE staff",people,"margin-bottom:14px;overflow-x:auto")
     +'<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:14px">'
-    +_anCard("Not active in this range",quiet)+_anCard("Recent activity",feed,"max-height:380px;overflow-y:auto")+_anCard("Recent errors",errs)+'</div>'
+    +_anCard("Not active in this range",quiet)+_anCard("Recent activity",feed,"max-height:380px;overflow-y:auto")+_anCard("Recent errors",errs)+'</div>')
     +'</div>';
 }
 

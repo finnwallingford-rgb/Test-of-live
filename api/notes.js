@@ -281,6 +281,50 @@ function anPeople() {
   people.push({ id: "viewer", name: "Viewer (shared view-only login)", role: "viewer" });
   return people;
 }
+// Company use inside a group filter (null = every group). Used by the full summary and by each facilitator's own view.
+function anCompanyPart(pub, set, dayKeys, groupOK) {
+  const add = (o, k, v) => { o[k] = (o[k] || 0) + v; };
+  const coUse = [], coTabs = {}, per = {};
+  dayKeys.forEach((d) => (per[d] = { actions: 0, signins: 0, cos: 0 }));
+  Object.keys(pub.cos || {}).forEach((name) => {
+    const c = pub.cos[name], mt = {};
+    if (groupOK && !groupOK(c.g || "")) return;
+    let logins = 0, acts2 = 0, daysActive = 0;
+    Object.keys(c.days || {}).forEach((d) => {
+      if (!set.has(d)) return;
+      const b = c.days[d]; daysActive++; logins += b.s || 0; acts2 += b.n || 0;
+      per[d].actions += b.n || 0; per[d].signins += b.s || 0; per[d].cos++;
+      Object.keys(b.t || {}).forEach((k) => { add(mt, k, b.t[k]); add(coTabs, k, b.t[k]); });
+    });
+    if (logins || acts2) coUse.push({ co: name, g: c.g || "", logins, actions: acts2, daysActive, last: c.last || null, topTab: Object.keys(mt).sort((a, b) => mt[b] - mt[a])[0] || "" });
+  });
+  coUse.sort((a, b) => b.logins - a.logins || b.actions - a.actions);
+  return { coUse, coTabs: Object.keys(coTabs).sort((a, b) => coTabs[b] - coTabs[a]).slice(0, 12).map((k) => [k, coTabs[k]]), per };
+}
+// A facilitator's summary: only companies in their own groups, and nothing about other staff.
+async function anSummaryScoped(store, days, who) {
+  days = Math.max(7, Math.min(365, parseInt(days, 10) || 30));
+  const now = Date.now();
+  const all = (who.groups || []).indexOf("*") !== -1;
+  const mine = new Set((who.groups || []).map((g) => slug(g)));
+  const groupOK = (g) => all || mine.has(slug(g));
+  const dayKeys = [];
+  for (let i = days - 1; i >= 0; i--) dayKeys.push(new Date(now - i * 864e5).toISOString().slice(0, 10));
+  const set = new Set(dayKeys);
+  const pub = (await store.read("an|public").catch(() => null)) || {};
+  const part = anCompanyPart(pub, set, dayKeys, groupOK);
+  // what ACE staff looked at, limited to these groups
+  const coViews = {};
+  const files = await Promise.all(anPeople().map((p) => store.read("an|" + p.id).catch(() => null)));
+  files.forEach((f) => { if (f && f.days) Object.keys(f.days).forEach((d) => { if (!set.has(d)) return; const cv = f.days[d].cv || {}; Object.keys(cv).forEach((k) => { if (groupOK(k.slice(0, k.indexOf("|")))) coViews[k] = (coViews[k] || 0) + cv[k]; }); }); });
+  const daily = dayKeys.map((d) => ({ d, actions: part.per[d].actions, signins: part.per[d].signins, users: part.per[d].cos }));
+  return {
+    scoped: true, groups: all ? ["*"] : (who.groups || []), days, since: dayKeys[0], daily,
+    totals: { signins: part.coUse.reduce((a, u) => a + u.logins, 0), actions: part.coUse.reduce((a, u) => a + u.actions, 0), activeUsers: part.coUse.length, errors: 0 },
+    tabs: [], groups: [], companies: [], actions: {},
+    coUse: part.coUse, coViews, coTabs: part.coTabs, p404: { total: 0, daily: [], paths: [] }, users: [], quiet: [], recent: [], errorsRecent: [],
+  };
+}
 async function anSummary(store, days) {
   days = Math.max(7, Math.min(365, parseInt(days, 10) || 30));
   const now = Date.now();
@@ -459,9 +503,10 @@ async function handle(req, res, store) {
   const who = identify(req.headers["x-ace-user"], req.headers["x-ace-name"]);
   if (!who) return send(res, 401, { error: "sign in as an ACE admin or facilitator" });
   if (req.method === "GET" && String(req.url || "").indexOf("an=1") !== -1) {
-    if (ANALYTICS_IDS.indexOf(who.id) === -1) return send(res, 403, { error: "usage analytics are only available to Finn and Ian" });
     const m = /[?&]days=(\d+)/.exec(String(req.url || ""));
-    return send(res, 200, Object.assign({ me: meOf(who) }, await anSummary(store, m && m[1])));
+    if (ANALYTICS_IDS.indexOf(who.id) !== -1) return send(res, 200, Object.assign({ me: meOf(who) }, await anSummary(store, m && m[1])));
+    if (who.role === "fac") return send(res, 200, Object.assign({ me: meOf(who) }, await anSummaryScoped(store, m && m[1], who)));
+    return send(res, 403, { error: "usage analytics are only available to ACE facilitators" });
   }
   if (req.method === "GET") return send(res, 200, { me: meOf(who), notes: await listNotes(store, who) });
   if (req.method === "POST") {
@@ -504,4 +549,4 @@ module.exports = async function (req, res) {
     if (!res.headersSent) send(res, 500, { error: String((e && e.message) || e) });
   }
 };
-module.exports._test = { anPublic, anTrack, anSummary, listCompanyMessages, ADMIN_HASHES, RETIRED, identify, listNotes, applyOp, handle, canComment, FACILITATORS, authorIds };
+module.exports._test = { anSummaryScoped, anPublic, anTrack, anSummary, listCompanyMessages, ADMIN_HASHES, RETIRED, identify, listNotes, applyOp, handle, canComment, FACILITATORS, authorIds };
