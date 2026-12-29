@@ -1020,6 +1020,45 @@ button.tab[data-userhide]{display:none!important;}
 .subdata-pill:hover{color:var(--n6);}
 .subdata-pill.active{background:var(--n5);color:#fff;}
 .subdata-panel.hidden{display:none!important;}
+/* ── Adaptive layout: body.vp-phone / body.vp-tablet are set by the View button (Auto follows the screen width) ── */
+#viewFab{position:fixed;right:12px;bottom:12px;z-index:9000;font-family:inherit;}
+#viewFab>button{width:38px;height:38px;border-radius:50%;border:1px solid rgba(255,255,255,.3);background:var(--n7);color:#fff;font-size:17px;cursor:pointer;box-shadow:0 3px 12px rgba(20,18,74,.35);line-height:1;}
+#viewMenu{display:none;position:absolute;right:0;bottom:46px;background:var(--surf);border:1px solid var(--bd);border-radius:10px;box-shadow:var(--sh2);min-width:190px;overflow:hidden;}
+#viewMenu.open{display:block;}
+#viewMenu div{padding:10px 14px;font-size:12px;color:var(--tx);cursor:pointer;border-bottom:1px solid var(--bd2);}
+#viewMenu div:last-child{border-bottom:none;}
+#viewMenu div small{display:block;color:var(--tx4);font-size:10px;}
+#viewMenu div.on{background:var(--n0);font-weight:700;color:var(--n7);}
+body.vp-tablet .g4{grid-template-columns:1fr 1fr;}
+body.vp-tablet .g3{grid-template-columns:1fr 1fr;}
+body.vp-tablet #main{padding:16px 14px;}
+body.vp-tablet #top{flex-wrap:wrap;height:auto;row-gap:8px;padding:8px 14px;overflow:visible;}
+body.vp-tablet #tabs{position:static;padding:0 10px;}
+body.vp-phone{max-width:560px;margin-left:auto;margin-right:auto;box-shadow:0 0 0 1px var(--bd);}
+body.vp-phone #top{flex-wrap:wrap;height:auto;row-gap:8px;padding:10px 12px;overflow:visible;position:static;}
+body.vp-phone #top .logo{flex:1 0 100%;}
+body.vp-phone #top .tctl{flex:1 1 0;min-width:0;}
+body.vp-phone #top select.tsel{width:100%;min-width:0;}
+body.vp-phone #top .tlbl,body.vp-phone .chip,body.vp-phone .logos,body.vp-phone .tdiv{display:none;}
+body.vp-phone #top .tr{flex:1 0 100%;margin-left:0;flex-wrap:wrap;}
+body.vp-phone #tabs{position:static;padding:0 6px;}
+body.vp-phone .tab{padding:10px 11px;font-size:12px;}
+body.vp-phone #main{padding:12px 10px;}
+body.vp-phone #coh{padding:10px 12px;}
+body.vp-phone .g2,body.vp-phone .g3,body.vp-phone .g4{grid-template-columns:1fr;gap:12px;}
+body.vp-phone .g2>*,body.vp-phone .g3>*,body.vp-phone .g4>*{min-width:0;}
+body.vp-phone .kgrid,body.vp-phone #kgrid{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;}
+body.vp-phone #main [style*="grid-template-columns"]{grid-template-columns:repeat(auto-fit,minmax(140px,1fr))!important;}
+body.vp-phone #main table{display:block;max-width:100%;overflow-x:auto;-webkit-overflow-scrolling:touch;}
+body.vp-phone .card{max-width:100%;}
+body.vp-phone .cw{max-width:100%;}
+body.vp-phone .fb{flex-wrap:wrap;}
+body.vp-phone .stitle{flex-wrap:wrap;}
+body.vp-phone #main canvas{max-width:100%;}
+body.vp-phone .cokpis{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));width:100%;margin-left:0;row-gap:10px;}
+body.vp-phone .cokpi{border-right:none;padding:0 4px;text-align:left;}
+body.vp-phone .khint{display:none;}
+@media print{#viewFab{display:none!important;}}
 </style>
 </head>
 <body>
@@ -1894,6 +1933,49 @@ button.tab[data-userhide]{display:none!important;}
 <script id="ls-snapshot" type="application/json">{}</script>
 <script>function _aceL(g){g=String(g==null?"":g);return /^pace\b/i.test(g)?g:"ACE "+g;}</script>
 <script>
+/* PACE is its own program: while a PACE group is open there are no ACE (landscaping) averages to compare to. */
+function _aAv(){return(window._aceProf&&_aceProf.cur==="pace")?{}:DB.ace_averages;}
+/* ...and nothing on screen should still talk about "ACE" averages: hide those labels, columns and cards. */
+(function(){
+  var busy=false,RX=/^\s*(ACE\s*(Avg|Average|Network)\b|vs\.?\s*ACE\b|ACE\s*:)/i;
+  var edits=[];
+  function restore(){while(edits.length){var e=edits.pop();try{e.n.nodeValue=e.o;if(e.h)e.h.style.display=e.d;}catch(x){}}}
+  function rewrite(root){
+    var w=document.createTreeWalker(root,NodeFilter.SHOW_TEXT,null),n,list=[];
+    while((n=w.nextNode())){var t=n.nodeValue;if(!t||t.length>140)continue;
+      if(/ vs ACE Network|Green = ACE Avg\s*\u00b7\s*|^\s*ACE\s*$/.test(t)&&!n.__aceDone)list.push(n);}
+    list.forEach(function(n){var o=n.nodeValue,h=null,d="";
+      if(/^\s*ACE\s*$/.test(o)){var pv=n.previousSibling;while(pv&&pv.nodeType===3&&!pv.nodeValue.trim())pv=pv.previousSibling;
+        if(pv&&pv.nodeType===1){h=pv;d=pv.style.display;pv.style.display="none";}n.nodeValue="";}
+      else n.nodeValue=o.replace(/ vs ACE Network/,"").replace(/Green = ACE Avg\s*\u00b7\s*/,"");
+      edits.push({n:n,o:o,h:h,d:d});});
+  }
+  function sweep(){
+    busy=false;
+    if(!(window._aceProf&&_aceProf.cur==="pace")){if(edits.length)restore();return;}
+    rewrite(document.body);
+    var root=document.body;if(!root)return;
+    var w=document.createTreeWalker(root,NodeFilter.SHOW_TEXT,null),n,hits=[];
+    while((n=w.nextNode())){var t=n.nodeValue;if(t&&t.length<40&&RX.test(t))hits.push(n);}
+    hits.forEach(function(tn){
+      var el=tn.parentElement;if(!el||el.closest("#loginGate,#t-howto,#t-analytics"))return;
+      var th=el.closest("th");
+      if(th){var i=th.cellIndex,tb=th.closest("table");if(tb)Array.prototype.forEach.call(tb.rows,function(r){if(r.cells[i])r.cells[i].style.display="none";});return;}
+      var c=el.closest(".cli,.kc,.sc,.scard,.mc,.gpacard");
+      if(c&&!c.querySelector("canvas")){c.style.display="none";return;}
+      /* inline "ACE: 12" / "ACE Avg: 12" notes: hide the label and the value that follows it */
+      var host=el.closest("span,div")||el;
+      if(host.children.length===0||host===el)host.style.display="none";
+      else el.style.display="none";
+      var pb=host.previousSibling;if(pb&&pb.nodeName==="BR")pb.style.display="none";
+    });
+  }
+  function sched(){if(busy)return;busy=true;setTimeout(sweep,60);}
+  function start(){new MutationObserver(sched).observe(document.body,{childList:true,subtree:true});}
+  if(document.body)start();else document.addEventListener("DOMContentLoaded",start);
+})();
+</script>
+<script>
 var _mainScriptStarted=true;
 // ══════════════════════════════════════
 // DATA
@@ -2042,7 +2124,7 @@ function openAvgManager(grp,mk){
       h+='</tr>';
     });
     h+='<tr style="border-top:2px solid var(--bd);background:var(--surf2)"><td style="font-size:11px;font-weight:800;position:sticky;left:0;background:var(--surf2)">Group average</td>'+qs.map(function(q){var a=md[q]&&md[q].group_avg;return '<td style="text-align:right;font-size:11.5px;font-weight:700;color:var(--n6)">'+(a!=null&&ok(a,fmt)?esc(fv(a,fmt)):"\u2014")+'</td>';}).join("")+'</tr>';
-    h+='<tr style="background:var(--surf2)"><td style="font-size:11px;font-weight:800;position:sticky;left:0;background:var(--surf2)">ACE average</td>'+qs.map(function(q){var a=DB.ace_averages&&DB.ace_averages[mk]&&DB.ace_averages[mk][q];return '<td style="text-align:right;font-size:11.5px;font-weight:700;color:var(--g6)">'+(a!=null&&ok(a,fmt)?esc(fv(a,fmt)):"\u2014")+'</td>';}).join("")+'</tr>';
+    h+='<tr style="background:var(--surf2)"><td style="font-size:11px;font-weight:800;position:sticky;left:0;background:var(--surf2)">ACE average</td>'+qs.map(function(q){var a=_aAv()&&_aAv()[mk]&&_aAv()[mk][q];return '<td style="text-align:right;font-size:11.5px;font-weight:700;color:var(--g6)">'+(a!=null&&ok(a,fmt)?esc(fv(a,fmt)):"\u2014")+'</td>';}).join("")+'</tr>';
     h+='</tbody></table></div>';
     box.innerHTML=h;
     document.getElementById("amClose").onclick=function(){m.remove();try{render();}catch(x){}};
@@ -2091,8 +2173,8 @@ function applyMetricExclusions(){
     FM.concat(OM).forEach(function(m){fmtByKey2[m.k]=m.f;});
     GM.forEach(function(m){fmtByKey2[m.k]="gpa";});
     var coHome2=_canonicalCoGroupMap();
-    Object.keys(DB.ace_averages).forEach(function(k){
-      DB.ace_averages[k]={};
+    Object.keys(_aAv()).forEach(function(k){
+      _aAv()[k]={};
       QQ.forEach(function(q){
         // Every metric, Total Sales included, is the plain average of every
         // non-excluded company's own submission across the network — a company
@@ -2108,7 +2190,7 @@ function applyMetricExclusions(){
             if(!_exclHas(excl2,co,q)&&v!=null&&!isNaN(v)&&(!fmt2||ok(v,fmt2)))vals2.push(v);
           });
         });
-        if(vals2.length)DB.ace_averages[k][q]=vals2.reduce(function(a,b){return a+b;},0)/vals2.length;
+        if(vals2.length)_aAv()[k][q]=vals2.reduce(function(a,b){return a+b;},0)/vals2.length;
       });
     });
   }}catch(_e){}
@@ -2668,7 +2750,7 @@ const ALL_M=[...FM,...OM,...GM.map(g=>({...g,f:"gpa",hi:true,cls:"kp"}))];
 // the one being viewed, the shared metric lists (FM / OM / BM / ALL_M) and the definitions switch to
 // PACE's; every other group gets the ACE lists back. The lists are changed in place, so every page that
 // reads them follows automatically.
-var PACE_PROFILE={"FM":[{"k":"Total Sales","l":"Revenue","f":"$","hi":true,"cls":"kn"},{"k":"Gross Profit %","l":"Gross Profit","f":"%","hi":true,"cls":"kg"},{"k":"Direct Labor %","l":"Technician Labor","f":"%","hi":false,"cls":"ka"},{"k":"Operating Expenses %","l":"Indirect Expenses","f":"%","hi":false,"cls":"kr"},{"k":"Net Profit %","l":"Net Operating Income","f":"%","hi":true,"cls":"kg"},{"k":"EBITDA %","l":"EBITDA","f":"%","hi":true,"cls":"kg"},{"k":"Current Ratio","l":"Current Ratio","f":"x","hi":true,"cls":"kn"},{"k":"Debt to Equity","l":"Debt / Equity","f":"x","hi":false,"cls":"kn"},{"k":"Equity Ratio %","l":"Equity Ratio","f":"%","hi":true,"cls":"kg"}],"OM":[{"k":"AR Days","l":"AR Days","f":"d","hi":false,"cls":"kn"},{"k":"Days Cash on Hand","l":"Days of Cash","f":"d","hi":true,"cls":"kn"},{"k":"Employee Turnover %","l":"Team Turnover (qtr)","f":"%","hi":false,"cls":"kr"},{"k":"Technician Turnover %","l":"Technician Turnover","f":"%","hi":false,"cls":"kr"},{"k":"Revenue Per Team Member","l":"Rev / Team Member","f":"$","hi":true,"cls":"kg"},{"k":"Revenue Per Technician","l":"Rev / Technician","f":"$","hi":true,"cls":"kg"},{"k":"Revenue Per Vehicle","l":"Rev / Vehicle","f":"$","hi":true,"cls":"kn"},{"k":"Technician Share of Team %","l":"Technicians % of Team","f":"%","hi":true,"cls":"kn"},{"k":"Admin % of Team","l":"Admin % of Team","f":"%","hi":false,"cls":"ka"},{"k":"Billable Rate Multiplier","l":"Billable ÷ Wage","f":"x","hi":true,"cls":"kg"},{"k":"Avg Billable Rate","l":"Billable Rate","f":"$","hi":true,"cls":"kn"},{"k":"Return on Assets %","l":"Return on Assets","f":"%","hi":true,"cls":"kg"}],"DEFS":{"Total Sales":"The top line of your P&L. From the form: “What were your 12-month trailing SALES?” All financial answers cover the trailing 12 months.","Gross Profit %":"(Sales − COGS) ÷ Sales. From the form: “What were your 12-month trailing SALES?” and “What were your 12-month trailing COGS?” (all direct expenses of producing your sales).","Direct Labor %":"(Technician wages + payroll taxes) ÷ Sales. From the form: “12-month trailing WAGES for DIRECT LABOR (technicians, not service managers)” (not benefits or other labor burden) and “12-month trailing PAYROLL TAXES for DIRECT LABOR (technicians, not service managers)”.","Operating Expenses %":"Indirect expenses ÷ Sales. From the form: “What were your 12-month trailing INDIRECT EXPENSES?” (the things that have to be paid even if there are no sales).","Net Profit %":"Net operating income ÷ Sales. From the form: “What was your 12-month trailing NET Operating INCOME?” (your true bottom line, strictly pest control operations).","EBITDA %":"(Net operating income + interest paid + amortization + book depreciation) ÷ Sales. Depreciation is only added back when you answered Yes to “Is depreciation included on your P&L?”. From the form: interest paid, amortization and book depreciation.","Current Ratio":"Current assets ÷ Current liabilities. From the form: “How much are your CURRENT ASSETS?” and “How much are your CURRENT LIABILITIES?” (obligations due within 12 months of the balance sheet date). Above 1.0x means you could pay everything due this year from what you can turn into cash this year.","Debt to Equity":"Total liabilities ÷ Owner's equity (left blank when equity is zero or negative). From the form: “How much are your TOTAL LIABILITIES?” and “How much is your OWNER'S EQUITY?”.","Equity Ratio %":"Owner's equity ÷ Total assets. From the form: “How much is your OWNER'S EQUITY?” and “How much are your TOTAL ASSETS?”.","AR Days":"Accounts receivable ÷ (Sales ÷ 365). From the form: “How much are your current ACCOUNTS RECEIVABLE?” (all amounts invoiced and still owed by clients) and trailing sales.","Days Cash on Hand":"Cash ÷ ((COGS + Indirect expenses) ÷ 365): how many days of expenses your cash would cover. From the form: “How much is your current CASH on hand?” (checking, savings, money market, CDs, plus unspent loan proceeds), COGS and indirect expenses.","Employee Turnover %":"Team members who left during the quarter ÷ Team members at the start of the quarter. From the form: “How many TEAM MEMBERS left your company during the last QUARTER?” and “…were in your company as of the BEGINNING of the last QUARTER?”.","Technician Turnover %":"The technician turnover rate for the trailing 12 months, as reported on the form's Question of the Quarter: “What was your technician turnover rate for the trailing 12 months?”.","Revenue Per Team Member":"Sales ÷ Team members at the end of the quarter. From the form: “How many TEAM MEMBERS were in your company as of the END of the last QUARTER?” (everyone, direct or indirect; FTEs are fine if you use the same measure every time).","Revenue Per Technician":"Sales ÷ Technicians at the end of the quarter. From the form: “How many TECHNICIANS were in your company as of the END of the last QUARTER?”.","Revenue Per Vehicle":"Sales ÷ Vehicles. From the form: “How many VEHICLES does your company own/use?” (all vehicles used in the business, even if titled personally).","Technician Share of Team %":"Technicians ÷ Team members at the end of the quarter. From the form: technicians and team members at the END of the last quarter.","Admin % of Team":"Admin/overhead staff ÷ Team members at the end of the quarter. From the form: “How many of these team members are considered ADMIN/OVERHEAD?” (anyone in a support role who does not contribute to revenue generation).","Billable Rate Multiplier":"Average billable rate ÷ Average hourly wage rate. From the form: “What is your AVERAGE BILLABLE RATE for PEST CONTROL (not discounted)?” and “What is your AVERAGE HOURLY WAGE RATE for PEST CONTROL?”.","Avg Billable Rate":"From the form: “What is your AVERAGE BILLABLE RATE for PEST CONTROL (not discounted)?”.","Return on Assets %":"Net operating income ÷ Total assets. From the form: net operating income and “How much are your TOTAL ASSETS?”."}};
+var PACE_PROFILE={"FM":[{"k":"Total Sales","l":"Revenue","f":"$","hi":true,"cls":"kn"},{"k":"Gross Profit %","l":"Gross Profit","f":"%","hi":true,"cls":"kg"},{"k":"Direct Labor %","l":"Technician Labor","f":"%","hi":false,"cls":"ka"},{"k":"Operating Expenses %","l":"Indirect Expenses","f":"%","hi":false,"cls":"kr"},{"k":"Net Profit %","l":"Net Operating Income","f":"%","hi":true,"cls":"kg"},{"k":"EBITDA %","l":"EBITDA","f":"%","hi":true,"cls":"kg"},{"k":"Current Ratio","l":"Current Ratio","f":"x","hi":true,"cls":"kn"},{"k":"Debt to Equity","l":"Debt / Equity","f":"x","hi":false,"cls":"kn"},{"k":"Equity Ratio %","l":"Equity Ratio","f":"%","hi":true,"cls":"kg"}],"OM":[{"k":"AR Days","l":"AR Days","f":"d","hi":false,"cls":"kn"},{"k":"Days Cash on Hand","l":"Days of Cash","f":"d","hi":true,"cls":"kn"},{"k":"Employee Turnover %","l":"Team Turnover (qtr)","f":"%","hi":false,"cls":"kr"},{"k":"Technician Turnover %","l":"Technician Turnover","f":"%","hi":false,"cls":"kr"},{"k":"Revenue Per Team Member","l":"Rev / Team Member","f":"$","hi":true,"cls":"kg"},{"k":"Revenue Per Technician","l":"Rev / Technician","f":"$","hi":true,"cls":"kg"},{"k":"Revenue Per Vehicle","l":"Rev / Vehicle","f":"$","hi":true,"cls":"kn"},{"k":"Technician Share of Team %","l":"Technicians % of Team","f":"%","hi":true,"cls":"kn"},{"k":"Admin % of Team","l":"Admin % of Team","f":"%","hi":false,"cls":"ka"},{"k":"Billable Rate Multiplier","l":"Billable ÷ Wage","f":"x","hi":true,"cls":"kg"},{"k":"Avg Billable Rate","l":"Billable Rate","f":"$","hi":true,"cls":"kn"},{"k":"Avg Wage Rate","l":"Wage Rate","f":"$","hi":false,"cls":"ka"},{"k":"Return on Assets %","l":"Return on Assets","f":"%","hi":true,"cls":"kg"}],"DEFS":{"Total Sales":"The top line of your P&L. From the form: “What were your 12-month trailing SALES?” All financial answers cover the trailing 12 months.","Gross Profit %":"(Sales − COGS) ÷ Sales. From the form: “What were your 12-month trailing SALES?” and “What were your 12-month trailing COGS?” (all direct expenses of producing your sales).","Direct Labor %":"(Technician wages + payroll taxes) ÷ Sales. From the form: “12-month trailing WAGES for DIRECT LABOR (technicians, not service managers)” (not benefits or other labor burden) and “12-month trailing PAYROLL TAXES for DIRECT LABOR (technicians, not service managers)”.","Operating Expenses %":"Indirect expenses ÷ Sales. From the form: “What were your 12-month trailing INDIRECT EXPENSES?” (the things that have to be paid even if there are no sales).","Net Profit %":"Net operating income ÷ Sales. From the form: “What was your 12-month trailing NET Operating INCOME?” (your true bottom line, strictly pest control operations).","EBITDA %":"(Net operating income + interest paid + amortization + book depreciation) ÷ Sales. Depreciation is only added back when you answered Yes to “Is depreciation included on your P&L?”. From the form: interest paid, amortization and book depreciation.","Current Ratio":"Current assets ÷ Current liabilities. From the form: “How much are your CURRENT ASSETS?” and “How much are your CURRENT LIABILITIES?” (obligations due within 12 months of the balance sheet date). Above 1.0x means you could pay everything due this year from what you can turn into cash this year.","Debt to Equity":"Total liabilities ÷ Owner's equity (left blank when equity is zero or negative). From the form: “How much are your TOTAL LIABILITIES?” and “How much is your OWNER'S EQUITY?”.","Equity Ratio %":"Owner's equity ÷ Total assets. From the form: “How much is your OWNER'S EQUITY?” and “How much are your TOTAL ASSETS?”.","AR Days":"Accounts receivable ÷ (Sales ÷ 365). From the form: “How much are your current ACCOUNTS RECEIVABLE?” (all amounts invoiced and still owed by clients) and trailing sales.","Days Cash on Hand":"Cash ÷ ((COGS + Indirect expenses) ÷ 365): how many days of expenses your cash would cover. From the form: “How much is your current CASH on hand?” (checking, savings, money market, CDs, plus unspent loan proceeds), COGS and indirect expenses.","Employee Turnover %":"Team members who left during the quarter ÷ Team members at the start of the quarter. From the form: “How many TEAM MEMBERS left your company during the last QUARTER?” and “…were in your company as of the BEGINNING of the last QUARTER?”.","Technician Turnover %":"The technician turnover rate for the trailing 12 months, as reported on the form's Question of the Quarter: “What was your technician turnover rate for the trailing 12 months?”.","Revenue Per Team Member":"Sales ÷ Team members at the end of the quarter. From the form: “How many TEAM MEMBERS were in your company as of the END of the last QUARTER?” (everyone, direct or indirect; FTEs are fine if you use the same measure every time).","Revenue Per Technician":"Sales ÷ Technicians at the end of the quarter. From the form: “How many TECHNICIANS were in your company as of the END of the last QUARTER?”.","Revenue Per Vehicle":"Sales ÷ Vehicles. From the form: “How many VEHICLES does your company own/use?” (all vehicles used in the business, even if titled personally).","Technician Share of Team %":"Technicians ÷ Team members at the end of the quarter. From the form: technicians and team members at the END of the last quarter.","Admin % of Team":"Admin/overhead staff ÷ Team members at the end of the quarter. From the form: “How many of these team members are considered ADMIN/OVERHEAD?” (anyone in a support role who does not contribute to revenue generation).","Billable Rate Multiplier":"Average billable rate ÷ Average hourly wage rate. From the form: “What is your AVERAGE BILLABLE RATE for PEST CONTROL (not discounted)?” and “What is your AVERAGE HOURLY WAGE RATE for PEST CONTROL?”.","Avg Billable Rate":"From the form: “What is your AVERAGE BILLABLE RATE for PEST CONTROL (not discounted)?”.","Return on Assets %":"Net operating income ÷ Total assets. From the form: net operating income and “How much are your TOTAL ASSETS?”.","Avg Wage Rate":"From the form: “What is your AVERAGE HOURLY WAGE RATE for PEST CONTROL?”."}};
 var _aceProf={cur:"ace",orig:null};
 function _aceProfileOf(g){return /^pace\b/i.test(String(g==null?"":g))?"pace":"ace";}
 function _aceApplyProfile(){
@@ -3576,7 +3658,7 @@ function _refreshSoloNetworkSnapshot(){
   try{
     window.ACE_SOLO_COMPANY=null;
     recomputeAce();
-    window.__ACE_ORIG_NETWORK_AVERAGES=JSON.parse(JSON.stringify(DB.ace_averages||{}));
+    window.__ACE_ORIG_NETWORK_AVERAGES=JSON.parse(JSON.stringify(_aAv()||{}));
     if(window.ACE_SCALE_PEERS)window.ACE_SCALE_PEERS=_buildScalePeers(solo);
   }catch(e){console.warn("Network snapshot refresh failed:",e);}
   window.ACE_SOLO_COMPANY=solo;
@@ -5057,7 +5139,7 @@ function recomputeAce(){
   DB.ace_averages={};
   keys.forEach(k=>{
     const fmt=fmtByKey[k];
-    DB.ace_averages[k]={};
+    _aAv()[k]={};
     QQ.forEach(q=>{
       // Every metric, Total Sales included, is the plain average of every
       // company's own submission across the network — same rule as a group's
@@ -5073,7 +5155,7 @@ function recomputeAce(){
         const v=g.metrics[k][q].companies[co];
         if(v!=null&&!isNaN(v)&&(!fmt||ok(v,fmt)))vals.push(v);
       });});
-      if(vals.length)DB.ace_averages[k][q]=vals.reduce((a,b)=>a+b,0)/vals.length;
+      if(vals.length)_aAv()[k][q]=vals.reduce((a,b)=>a+b,0)/vals.length;
     });
   });
 }
@@ -5300,7 +5382,7 @@ function renderDrillChart(){
   dc("drillChart");
   const col=getCol(S.company);const gd=DB.groups[S.group];const md=gd?.metrics?.[DS.key]||{};
   const isGpaDC=isGpaMk(DS.key);
-  const qs=getQW().filter(q=>(isGpaDC?gpaQOk(q):true)&&(ok(md[q]?.companies?.[S.company],DS.fmt)||ok(md[q]?.group_avg,DS.fmt)||ok(DB.ace_averages[DS.key]?.[q],DS.fmt)));
+  const qs=getQW().filter(q=>(isGpaDC?gpaQOk(q):true)&&(ok(md[q]?.companies?.[S.company],DS.fmt)||ok(md[q]?.group_avg,DS.fmt)||ok(_aAv()[DS.key]?.[q],DS.fmt)));
   // Group Avg and ACE Avg get fully-opaque, high-contrast colors (not the
   // muted/alpha-blended navy & green used elsewhere) plus visibly different
   // dash styles — long-dash vs. dotted — so the two reference lines read as
@@ -5314,7 +5396,7 @@ function renderDrillChart(){
   CH["drillChart"]=new Chart(document.getElementById("drillChart"),{type:"line",data:{labels:qs.map(q=>q.replace(" 20","'")),datasets:[
     {label:S.company,_fmt:DS.fmt,data:qs.map(q=>ok(md[q]?.companies?.[S.company],DS.fmt)?md[q].companies[S.company]:null),borderColor:col,borderWidth:3,backgroundColor:col+"22",fill:true,pointRadius:5,pointBackgroundColor:col,pointHoverRadius:7,tension:.35,spanGaps:true},
     {label:"Group Avg",_fmt:DS.fmt,data:qs.map(q=>ok(md[q]?.group_avg,DS.fmt)?md[q].group_avg:null),borderColor:GRP_AVG_COL,borderWidth:3,borderDash:GRP_AVG_DASH,pointRadius:4,pointHoverRadius:6,pointBackgroundColor:GRP_AVG_COL,tension:.35,spanGaps:true},
-    {label:"ACE Avg",_fmt:DS.fmt,data:qs.map(q=>ok(DB.ace_averages[DS.key]?.[q],DS.fmt)?DB.ace_averages[DS.key][q]:null),borderColor:ACE_AVG_COL,borderWidth:3,borderDash:ACE_AVG_DASH,borderCapStyle:"round",pointRadius:4,pointHoverRadius:6,pointBackgroundColor:ACE_AVG_COL,tension:.35,spanGaps:true},
+    {label:"ACE Avg",_fmt:DS.fmt,data:qs.map(q=>ok(_aAv()[DS.key]?.[q],DS.fmt)?_aAv()[DS.key][q]:null),borderColor:ACE_AVG_COL,borderWidth:3,borderDash:ACE_AVG_DASH,borderCapStyle:"round",pointRadius:4,pointHoverRadius:6,pointBackgroundColor:ACE_AVG_COL,tension:.35,spanGaps:true},
   ]},options:{...CD,scales:sc(DS.fmt),plugins:{...CD.plugins,tooltip:{...CD.plugins.tooltip,callbacks:{label:ctx=>` ${ctx.dataset.label}: ${fvTip(ctx.raw,DS.fmt)}`}}}}});
 }
 
@@ -5328,7 +5410,7 @@ function renderDrillHistory(){
     if(isGpaDH&&!gpaQOk(q))return;
     var v=md[q]&&md[q].companies&&md[q].companies[S.company];
     var gA=md[q]&&md[q].group_avg;
-    var aA=DB.ace_averages[DS.key]&&DB.ace_averages[DS.key][q];
+    var aA=_aAv()[DS.key]&&_aAv()[DS.key][q];
     var hV=v!=null&&ok(v,DS.fmt);
     var _hid=hV&&isExcluded(S.group,DS.key,S.company,q);
     var qoqH="&mdash;",diffH="&mdash;",trendH="&mdash;",trendCol="var(--tx3)";
@@ -5399,14 +5481,14 @@ function renderDrillPeers(){
 // can use one-handed on a phone. Width-based rather than user-agent sniffing
 // so it also kicks in for a resized/narrow desktop window and un-locks again
 // if the window widens back out.
-function _isMobileView(){return !window.ACE_MKT&&window.innerWidth<=760;}
+function _isMobileView(){return false;}   // phones now get every tab (see the View button); layout adapts instead of locking to Overview
 function _applyMobileLock(){
   var mob=_isMobileView();
   document.body.classList.toggle("mobile-lock",mob);
   if(mob&&S.tab!=="overview"&&typeof window._aceTabClick==="function")window._aceTabClick("overview");
 }
 function init(){
-  // DB.ace_averages ships baked into BASE_DB as a frozen snapshot and is otherwise only
+  // _aAv() ships baked into BASE_DB as a frozen snapshot and is otherwise only
   // refreshed when a new file is uploaded — recompute it fresh on every load so it always
   // matches the live company data instead of silently drifting out of sync over time.
   recomputeAce();
@@ -5524,7 +5606,7 @@ function renderOwnerEco(){
     var lqv=lqForCompany(md);return(lqv&&md[lqv])?md[lqv].group_avg:null;
   }
   function getAceAvg(k){
-    var a=DB.ace_averages&&DB.ace_averages[k];if(!a)return null;
+    var a=_aAv()&&_aAv()[k];if(!a)return null;
     var md=gd&&gd.metrics&&gd.metrics[k];if(!md)return null;
     var lqv=lqForCompany(md);return lqv?a[lqv]:null;
   }
@@ -6413,7 +6495,7 @@ function _renderPresMetric(outer,sl,grp){
   var lqv=lq(md),pqv2=lqv?pq(lqv):null;
   var qd=lqv?(md[lqv]||{}):{};
   var gAvg=(qd&&qd.group_avg!=null)?qd.group_avg:null;
-  var aAvg=DB.ace_averages&&DB.ace_averages[sl.k]?DB.ace_averages[sl.k][lqv]:null;
+  var aAvg=_aAv()&&_aAv()[sl.k]?_aAv()[sl.k][lqv]:null;
   var exclList=(getExclusions()[grp]||{})[sl.k]||[];
   var entries=cos.map(function(co){return{co:co,val:qd&&qd.companies?qd.companies[co]:null};}).filter(function(e){return e.val!=null&&!isNaN(e.val)&&ok(e.val,sl.f);});
   var active=entries.filter(function(e){return exclList.indexOf(e.co)===-1;}).sort(function(a,b){return sl.hi?b.val-a.val:a.val-b.val;});
@@ -6459,7 +6541,7 @@ function _renderPresMetric(outer,sl,grp){
   // Compact stat cards (2×2 grid) at top of right column
   var gAvgPrev=pqv2&&md[pqv2]?md[pqv2].group_avg:null;
   var grpPctChg=(gAvg!=null&&gAvgPrev!=null&&gAvgPrev!==0)?((gAvg-gAvgPrev)/Math.abs(gAvgPrev)*100):null;
-  var aAvgPrev=pqv2&&DB.ace_averages&&DB.ace_averages[sl.k]?DB.ace_averages[sl.k][pqv2]:null;
+  var aAvgPrev=pqv2&&_aAv()&&_aAv()[sl.k]?_aAv()[sl.k][pqv2]:null;
   var acePctChg=(aAvg!=null&&aAvgPrev!=null&&aAvgPrev!==0)?((aAvg-aAvgPrev)/Math.abs(aAvgPrev)*100):null;
   var statsGrid=document.createElement("div");statsGrid.style.cssText="display:grid;grid-template-columns:1fr 1fr;gap:6px;";
   function miniCard(label,main,sub,borderCol,mainCol,subCol){
@@ -6639,7 +6721,7 @@ function _renderPresGpa(outer,gs,grp){
   var gqd=glqv?(gmd[glqv]||{}):{};
   var ggAvg=(gqd&&gqd.group_avg!=null)?gqd.group_avg:null;
   var gExclList=(getExclusions()[grp]||{})[gs.k]||[];
-  var gaAvg=DB.ace_averages&&DB.ace_averages[gs.k]?DB.ace_averages[gs.k][glqv]:null;
+  var gaAvg=_aAv()&&_aAv()[gs.k]?_aAv()[gs.k][glqv]:null;
   var gEntries=cos.map(function(co){return{co:co,val:gqd&&gqd.companies?gqd.companies[co]:null};}).filter(function(e){return e.val!=null&&!isNaN(e.val);});
   var gSorted=gEntries.slice().sort(function(a,b){return b.val-a.val;});
   var gTop=gSorted.length?gSorted[0]:null;
@@ -6957,9 +7039,9 @@ function _renderPresMetricAll(outer,sl){
   var entries=_getAllGroupEntries(sl.k,sl.f,sl.hi);
   var aceAvg=null;
   // Use the most-data-rich quarter for ACE avg
-  if(DB.ace_averages&&DB.ace_averages[sl.k]){
-    var aceKeys=Object.keys(DB.ace_averages[sl.k]);
-    if(aceKeys.length)aceAvg=DB.ace_averages[sl.k][aceKeys[aceKeys.length-1]];
+  if(_aAv()&&_aAv()[sl.k]){
+    var aceKeys=Object.keys(_aAv()[sl.k]);
+    if(aceKeys.length)aceAvg=_aAv()[sl.k][aceKeys[aceKeys.length-1]];
   }
   var sorted=entries.slice().sort(function(a,b){return sl.hi?b.val-a.val:a.val-b.val;});
   var topGrp=sorted.length?sorted[0]:null;
@@ -7041,7 +7123,7 @@ function _renderPresGpaAll(outer,gs){
     return{co:grp,val:(val!=null&&!isNaN(val))?val:null,pv:(pv!=null&&!isNaN(pv))?pv:null};
   }).filter(function(e){return e.val!=null;});
   var aceAvg=null;
-  if(DB.ace_averages&&DB.ace_averages[gs.k]){var aceKs=Object.keys(DB.ace_averages[gs.k]);if(aceKs.length)aceAvg=DB.ace_averages[gs.k][aceKs[aceKs.length-1]];}
+  if(_aAv()&&_aAv()[gs.k]){var aceKs=Object.keys(_aAv()[gs.k]);if(aceKs.length)aceAvg=_aAv()[gs.k][aceKs[aceKs.length-1]];}
   var sorted=entries.slice().sort(function(a,b){return b.val-a.val;});
   var topGrp=sorted.length?sorted[0]:null;
   var improved=entries.filter(function(e){return e.pv!=null;}).map(function(e){return{co:e.co,delta:e.val-e.pv};}).sort(function(a,b){return b.delta-a.delta;});
@@ -8765,7 +8847,7 @@ function renderOverview(){
 
   ALL_M.forEach(m=>{
     const md=gd?.metrics?.[m.k];if(!md)return;const lqv=lqCo(md,S.company)||lq(md);if(!lqv)return;
-    const v=md[lqv]?.companies?.[S.company];const gavg=md[lqv]?.group_avg;const aavg=DB.ace_averages[m.k]?.[lqv];
+    const v=md[lqv]?.companies?.[S.company];const gavg=md[lqv]?.group_avg;const aavg=_aAv()[m.k]?.[lqv];
     if(!ok(v,m.f))return;
     const pqv=pq(lqv);const pv=pqv?md[pqv]?.companies?.[S.company]:null;
     const qoq=(ok(v,m.f)&&ok(pv,m.f)&&pv!==0)?((v-pv)/Math.abs(pv))*100:null;
@@ -8780,7 +8862,7 @@ function renderOverview(){
     // only starts Q2 2025, financials Q2 2024), so start at the first quarter
     // THIS metric actually has any group data for, not literally QQ[0], or the
     // real trend gets squashed into a few pixels after a long flat/empty run.
-    const _spQW=_trimToDataRange(isGpaMk(m.k)?QQ.filter(gpaQOk):QQ,q=>{const c=md[q]?.companies?.[S.company],g=md[q]?.group_avg,a=DB.ace_averages[m.k]?.[q];return ok(c,m.f)?c:null;});
+    const _spQW=_trimToDataRange(isGpaMk(m.k)?QQ.filter(gpaQOk):QQ,q=>{const c=md[q]?.companies?.[S.company],g=md[q]?.group_avg,a=_aAv()[m.k]?.[q];return ok(c,m.f)?c:null;});
     const spD=_spQW.map(q=>({co:ok(md[q]?.companies?.[S.company],m.f)?md[q].companies[S.company]:null,avg:ok(md[q]?.group_avg,m.f)?md[q].group_avg:null}));
     const cid="sp_"+m.k.replace(/[^a-z]/gi,"_");
     const card=document.createElement("div");card.className="kc "+m.cls;card.onclick=()=>openDrill(m.k);
@@ -8831,7 +8913,7 @@ function buildCmpTbl(id,metrics,gd,col){
   const tbody=document.createElement("tbody");
   metrics.forEach(m=>{
     const md=gd?.metrics?.[m.k];if(!md)return;const lqv=lqCo(md,S.company)||lq(md);if(!lqv)return;
-    const v=md[lqv]?.companies?.[S.company];const gavg=md[lqv]?.group_avg;const aavg=DB.ace_averages[m.k]?.[lqv];
+    const v=md[lqv]?.companies?.[S.company];const gavg=md[lqv]?.group_avg;const aavg=_aAv()[m.k]?.[lqv];
     if(!ok(v,m.f))return;
     const maxV=Math.max(Math.abs(v),ok(gavg,m.f)?Math.abs(gavg):0,ok(aavg,m.f)?Math.abs(aavg):0)||1;
     const coW=(Math.abs(v)/maxV*88),gW=ok(gavg,m.f)?(Math.abs(gavg)/maxV*88):null,aW=ok(aavg,m.f)?(Math.abs(aavg)/maxV*88):null;
@@ -8859,7 +8941,7 @@ function buildPnlBars(gd,col){
    {k:"Direct Labor %",l:"Direct Labor %",fill:"var(--am)",f:"%"},{k:"Operating Expenses %",l:"Oper. Exp. %",fill:"#c0392b",f:"%"},
    {k:"Net Profit %",l:"Net Profit %",fill:"var(--g7)",f:"%"}].forEach(item=>{
     const md=gd?.metrics?.[item.k];if(!md)return;const lqv=lqCo(md,S.company)||lq(md);if(!lqv)return;
-    const v=md[lqv]?.companies?.[S.company];const gavg=md[lqv]?.group_avg;const aavg=DB.ace_averages[item.k]?.[lqv];
+    const v=md[lqv]?.companies?.[S.company];const gavg=md[lqv]?.group_avg;const aavg=_aAv()[item.k]?.[lqv];
     if(!ok(v,item.f))return;
     const mt=BM.find(x=>x.k===item.k);
     const pct=item.f==="$"?100:Math.min(100,Math.max(0,Math.abs(v)*100));
@@ -8885,7 +8967,7 @@ function buildGpaGrid(gd){
   let has=false;
   GM.forEach(gm=>{
     const md=gd?.metrics?.[gm.k];if(!md)return;const lqv=lqGpaCo(md,S.company)||lqGpa(md);if(!lqv)return;
-    const v=md[lqv]?.companies?.[S.company];const gavg=md[lqv]?.group_avg;const aavg=DB.ace_averages[gm.k]?.[lqv];
+    const v=md[lqv]?.companies?.[S.company];const gavg=md[lqv]?.group_avg;const aavg=_aAv()[gm.k]?.[lqv];
     if(!ok(v,"gpa"))return;has=true;
     const pct=(v/4)*100;const c=v>=3?"var(--g6)":v>=2.5?"var(--n6)":"var(--re)";
     const gc=document.createElement("div");gc.className="gpac";gc.onclick=()=>openDrill(gm.k);
@@ -9120,7 +9202,7 @@ function renderFlags(gd,targetId){
   const wrap=document.getElementById(targetId||"flags");if(!wrap)return;wrap.innerHTML="";const items=[];
   FM.forEach(m=>{
     const md=gd?.metrics?.[m.k];if(!md)return;const lqv=lqCo(md,S.company)||lq(md);if(!lqv)return;
-    const v=md[lqv]?.companies?.[S.company];const avg=md[lqv]?.group_avg;const aavg=DB.ace_averages[m.k]?.[lqv];
+    const v=md[lqv]?.companies?.[S.company];const avg=md[lqv]?.group_avg;const aavg=_aAv()[m.k]?.[lqv];
     if(!ok(v,m.f))return;
     const recentQs=_recentDataQs(5).filter(q=>md[q]);let below=0,above=0,total=0;
     recentQs.forEach(q=>{const qv=md[q]?.companies?.[S.company];const qa=md[q]?.group_avg;if(ok(qv,m.f)&&ok(qa,m.f)){total++;if(m.hi?qv<qa:qv>qa)below++;else above++;}});
@@ -9238,7 +9320,7 @@ function renderOutlierFlags(overlay,grp){
       var pqv=pq(lqv);
       var lqData=md[lqv]||{};
       var pqData=pqv?md[pqv]||{}:{};
-      var aceAvg=DB.ace_averages[m.k]&&DB.ace_averages[m.k][lqv];
+      var aceAvg=_aAv()[m.k]&&_aAv()[m.k][lqv];
       var cos=(gd.companies||[]).filter(function(c){return c!=="Average"&&c!=="Averages";});
       cos.forEach(function(co){
         var cur=lqData.companies?lqData.companies[co]:null;
@@ -9519,11 +9601,11 @@ function renderNetFlags(wrap,targetId){
 
     if(declining&&Math.abs(netChange)>0.03){
       var worst=grpVals.filter(function(x){return m.hi?x.latest<x.prev:x.latest>x.prev;}).sort(function(a,b){return Math.abs(b.latest-b.prev)-Math.abs(a.latest-a.prev);});
-      var names=worst.slice(0,3).map(function(x){return_aceL(x.g);}).join(", ");
+      var names=worst.slice(0,3).map(function(x){return _aceL(x.g);}).join(", ");
       items.push({t:"fw",i:"!",mk:m.k,title:"Network "+m.l+" declined "+(Math.abs(netChange)*100).toFixed(1)+"% quarter-over-quarter",body:"Avg: "+fv(prevNetAvg,m.f)+" → "+fv(netAvg,m.f)+(worst.length?" · Biggest movers: "+names:""),tag:"Watch"});
     }else if(improving&&Math.abs(netChange)>0.03){
       var best=grpVals.filter(function(x){return m.hi?x.latest>x.prev:x.latest<x.prev;}).sort(function(a,b){return Math.abs(b.latest-b.prev)-Math.abs(a.latest-a.prev);});
-      var names2=best.slice(0,3).map(function(x){return_aceL(x.g);}).join(", ");
+      var names2=best.slice(0,3).map(function(x){return _aceL(x.g);}).join(", ");
       items.push({t:"fg",i:"+",mk:m.k,title:"Network "+m.l+" improved "+(Math.abs(netChange)*100).toFixed(1)+"% quarter-over-quarter",body:"Avg: "+fv(prevNetAvg,m.f)+" → "+fv(netAvg,m.f)+(best.length?" · Led by: "+names2:"")});
     }
 
@@ -9531,10 +9613,10 @@ function renderNetFlags(wrap,targetId){
     var outlierLo=grpVals.filter(function(x){var gap=Math.abs((x.latest-netAvg)/netAvg);return gap>0.25&&(m.hi?x.latest<netAvg:x.latest>netAvg);});
 
     if(outlierHi.length>0&&outlierHi.length<=3){
-      items.push({t:"fg",i:"+",mk:m.k,title:outlierHi.map(function(x){return_aceL(x.g);}).join(", ")+(outlierHi.length>1?" lead":" leads")+" the network in "+m.l,body:"Outperforming network avg ("+fv(netAvg,m.f)+") by 25%+"});
+      items.push({t:"fg",i:"+",mk:m.k,title:outlierHi.map(function(x){return _aceL(x.g);}).join(", ")+(outlierHi.length>1?" lead":" leads")+" the network in "+m.l,body:"Outperforming network avg ("+fv(netAvg,m.f)+") by 25%+"});
     }
     if(outlierLo.length>0&&outlierLo.length<=3){
-      items.push({t:"fa",i:"!",mk:m.k,title:outlierLo.map(function(x){return_aceL(x.g);}).join(", ")+(outlierLo.length>1?" trail":" trails")+" the network in "+m.l,body:"Below network avg ("+fv(netAvg,m.f)+") by 25%+ - may need support"});
+      items.push({t:"fa",i:"!",mk:m.k,title:outlierLo.map(function(x){return _aceL(x.g);}).join(", ")+(outlierLo.length>1?" trail":" trails")+" the network in "+m.l,body:"Below network avg ("+fv(netAvg,m.f)+") by 25%+ - may need support"});
     }
 
     var streakUp=[],streakDn=[];
@@ -9548,10 +9630,10 @@ function renderNetFlags(wrap,targetId){
       }
     });
     if(streakUp.length>0){
-      items.push({t:"fg",i:"+",mk:m.k,title:streakUp.map(function(x){return_aceL(x.g);}).join(", ")+" on a 3+ quarter improvement streak for "+m.l,body:"Consistent positive trend - sustaining momentum",tag:"Trending"});
+      items.push({t:"fg",i:"+",mk:m.k,title:streakUp.map(function(x){return _aceL(x.g);}).join(", ")+" on a 3+ quarter improvement streak for "+m.l,body:"Consistent positive trend - sustaining momentum",tag:"Trending"});
     }
     if(streakDn.length>0){
-      items.push({t:"fw",i:"~",mk:m.k,title:streakDn.map(function(x){return_aceL(x.g);}).join(", ")+" declining 3+ quarters in "+m.l,body:"Sustained negative trend - intervention may be needed",tag:"Watch"});
+      items.push({t:"fw",i:"~",mk:m.k,title:streakDn.map(function(x){return _aceL(x.g);}).join(", ")+" declining 3+ quarters in "+m.l,body:"Sustained negative trend - intervention may be needed",tag:"Watch"});
     }
   });
 
@@ -9567,7 +9649,7 @@ function renderNetFlags(wrap,targetId){
   if(spread.length>0){
     spread.sort(function(a,b){return b.spread-a.spread;});
     var top2=spread.slice(0,2);
-    items.push({t:"fi",i:"i",mk:"Net Profit %",title:"Wide performance gap within "+top2.map(function(x){return_aceL(x.g);}).join(" & "),body:top2.map(function(x){return x.g+": "+fv(x.lo,"%")+" to "+fv(x.hi,"%");}).join(" · ")+" - internal spread >15pp"});
+    items.push({t:"fi",i:"i",mk:"Net Profit %",title:"Wide performance gap within "+top2.map(function(x){return _aceL(x.g);}).join(" & "),body:top2.map(function(x){return x.g+": "+fv(x.lo,"%")+" to "+fv(x.hi,"%");}).join(" · ")+" - internal spread >15pp"});
   }
 
   var seenMk={};
@@ -9631,7 +9713,7 @@ function buildOpsLatestRow(gd,col){
     const lqv=lqCo(md,S.company)||lq(md);
     const v=lqv?md[lqv]&&md[lqv].companies&&md[lqv].companies[S.company]:null;
     const gavg=lqv?md[lqv]&&md[lqv].group_avg:null;
-    const aavg=DB.ace_averages[m.k]&&DB.ace_averages[m.k][lqv];
+    const aavg=_aAv()[m.k]&&_aAv()[m.k][lqv];
     const pqv=lqv?(pqCo(md,S.company,lqv)||pq(lqv)):null;
     const pv=pqv?md[pqv]&&md[pqv].companies&&md[pqv].companies[S.company]:null;
     const hasV=ok(v,m.f);
@@ -9684,13 +9766,13 @@ function buildOpsTrendChart(gd,col){
   buildLeg(document.getElementById('opTrendLeg'),[{label:S.company,color:col,thick:3},{label:'Group Avg',color:'rgba(38,38,101,.6)',dash:[6,3],thick:2},{label:'ACE Avg',color:'rgba(7,126,63,.6)',dash:[3,3],thick:2}]);
   dc('opTrendChart');
   const md=gd&&gd.metrics&&gd.metrics[m.k]||{};
-  const qs=getQW().filter(function(q){return ok(md[q]&&md[q].companies&&md[q].companies[S.company],m.f)||ok(md[q]&&md[q].group_avg,m.f)||ok(DB.ace_averages[m.k]&&DB.ace_averages[m.k][q],m.f);});
+  const qs=getQW().filter(function(q){return ok(md[q]&&md[q].companies&&md[q].companies[S.company],m.f)||ok(md[q]&&md[q].group_avg,m.f)||ok(_aAv()[m.k]&&_aAv()[m.k][q],m.f);});
   if(!qs.length)return;
   const cnv=document.getElementById('opTrendChart');if(!cnv)return;
   CH['opTrendChart']=new Chart(cnv,{type:'line',data:{labels:qs.map(function(q){return q.replace(' 20',"'");}),datasets:[
     {label:S.company,data:qs.map(function(q){return ok(md[q]&&md[q].companies&&md[q].companies[S.company],m.f)?md[q].companies[S.company]:null;}),borderColor:col,borderWidth:3,backgroundColor:col+'22',fill:true,pointRadius:4,tension:.35,spanGaps:true},
     {label:'Group',data:qs.map(function(q){return ok(md[q]&&md[q].group_avg,m.f)?md[q].group_avg:null;}),borderColor:'rgba(38,38,101,.6)',borderWidth:2,borderDash:[6,3],pointRadius:3,tension:.35,spanGaps:true},
-    {label:'ACE',data:qs.map(function(q){return ok(DB.ace_averages[m.k]&&DB.ace_averages[m.k][q],m.f)?DB.ace_averages[m.k][q]:null;}),borderColor:'rgba(7,126,63,.6)',borderWidth:2,borderDash:[3,3],pointRadius:3,tension:.35,spanGaps:true}
+    {label:'ACE',data:qs.map(function(q){return ok(_aAv()[m.k]&&_aAv()[m.k][q],m.f)?_aAv()[m.k][q]:null;}),borderColor:'rgba(7,126,63,.6)',borderWidth:2,borderDash:[3,3],pointRadius:3,tension:.35,spanGaps:true}
   ]},options:{responsive:true,maintainAspectRatio:false,animation:{duration:350},plugins:{legend:{display:false},tooltip:{backgroundColor:"rgba(8,24,40,.93)",titleColor:"#e0eaf8",bodyColor:"#90b8d8",padding:10,cornerRadius:8,callbacks:{label:function(ctx){return' '+fv(ctx.raw,m.f);}}}},scales:{x:{ticks:{color:"#5878a0",font:{size:10}},grid:{color:"rgba(12,36,64,.05)"}},y:{ticks:{color:"#5878a0",font:{size:10},callback:function(v){return fv(v,m.f);}},grid:{color:"rgba(12,36,64,.05)"}}}}});
 }
 
@@ -9710,7 +9792,7 @@ function buildOpsQtrDetail(gd){
     const qd=md[lqv];
     const v=qd&&qd.companies&&qd.companies[S.company];
     const gavg=qd&&qd.group_avg;
-    const aavg=DB.ace_averages[m.k]&&DB.ace_averages[m.k][lqv];
+    const aavg=_aAv()[m.k]&&_aAv()[m.k][lqv];
     const above=ok(v,m.f)&&ok(gavg,m.f)?(m.hi?v>gavg:v<gavg):null;
     const vc='var(--n5)';
     const allVals=qd?Object.values(qd.companies||{}).filter(function(x){return ok(x,m.f);}):[];
@@ -9791,7 +9873,7 @@ function buildOpsHistTable(gd){
     const tdG=document.createElement('td'),tdA=document.createElement('td');
     if(lqv2){
       const v2=md[lqv2]&&md[lqv2].companies&&md[lqv2].companies[S.company];
-      const g2=md[lqv2]&&md[lqv2].group_avg,a2=DB.ace_averages[m.k]&&DB.ace_averages[m.k][lqv2];
+      const g2=md[lqv2]&&md[lqv2].group_avg,a2=_aAv()[m.k]&&_aAv()[m.k][lqv2];
       if(ok(v2,m.f)&&ok(g2,m.f)){const d=v2-g2;const good=m.hi?d>0:d<0;tdG.className='cq '+(good?'up':'dn');tdG.textContent=(d>=0?'+':'')+fv(d,m.f);}else tdG.textContent=' - ';
       if(ok(v2,m.f)&&ok(a2,m.f)){const d=v2-a2;const good=m.hi?d>0:d<0;tdA.className='cq '+(good?'up':'dn');tdA.textContent=(d>=0?'+':'')+fv(d,m.f);}else tdA.textContent=' - ';
     }
@@ -9813,7 +9895,7 @@ function renderBenchKpis(){
   [...BM,...GM].forEach(m=>{
     const md=gd?.metrics?.[m.k];if(!md)return;const lqv=lq(md);if(!lqv)return;
     const gavg=md[lqv]?.group_avg;if(!ok(gavg,m.f))return;
-    const aavg=DB.ace_averages[m.k]?.[lqv];
+    const aavg=_aAv()[m.k]?.[lqv];
     const pqv=pq(lqv);const gavgPrev=pqv?md[pqv]?.group_avg:null;
     const qoq=(ok(gavg,m.f)&&ok(gavgPrev,m.f)&&gavgPrev!==0)?((gavg-gavgPrev)/Math.abs(gavgPrev))*100:null;
     const above=ok(aavg,m.f)?(m.hi?gavg>aavg:gavg<aavg):null;
@@ -9837,7 +9919,7 @@ function renderBenchKpis(){
     grid.appendChild(card);
     const qwSpark=_trimToDataRange(isGpaMk(m.k)?QQ.filter(gpaQOk):QQ,q=>ok(md[q]?.group_avg,m.f)?md[q].group_avg:null);
     const spLabels=qwSpark.map(q=>q.replace(" 20","'"));
-    const spD=qwSpark.map(q=>({co:ok(md[q]?.group_avg,m.f)?md[q].group_avg:null,avg:ok(DB.ace_averages[m.k]?.[q],m.f)?DB.ace_averages[m.k][q]:null}));
+    const spD=qwSpark.map(q=>({co:ok(md[q]?.group_avg,m.f)?md[q].group_avg:null,avg:ok(_aAv()[m.k]?.[q],m.f)?_aAv()[m.k][q]:null}));
     setTimeout(()=>drawSpark(cid,spD,NAVY,spLabels),0);
   });
 }
@@ -9902,7 +9984,7 @@ function renderBenchmarks(){
   setTimeout(function(){var el=document.getElementById("rankAvg");if(el&&_aceMaster()&&!el.querySelector(".avgMgrBtn")){var mb=document.createElement("button");mb.type="button";mb.className="avgMgrBtn";mb.textContent="Manage averages\u2026";mb.title="Hide numbers (this quarter or any past quarter) from the group and ACE averages";mb.style.cssText="margin-left:10px;font:inherit;font-size:10px;font-weight:700;padding:3px 10px;border-radius:12px;border:1.5px solid var(--n5);background:var(--surf);color:var(--n6);cursor:pointer";mb.onclick=function(){openAvgManager(S.group,m.k);};el.appendChild(mb);}},0);
   if(ok(qd?.group_avg,m.f)){
     var raHtml=`Group avg: <strong style="color:var(--n6)">${fv(qd.group_avg,m.f)}</strong>`;
-    if(ok(DB.ace_averages[m.k]?.[lqv],m.f))raHtml+=` &nbsp;&middot;&nbsp; ACE avg: <strong style="color:var(--g6)">${fv(DB.ace_averages[m.k][lqv],m.f)}</strong>`;
+    if(ok(_aAv()[m.k]?.[lqv],m.f))raHtml+=` &nbsp;&middot;&nbsp; ACE avg: <strong style="color:var(--g6)">${fv(_aAv()[m.k][lqv],m.f)}</strong>`;
     raHtml+=` &nbsp;&middot;&nbsp; <em>${m.hi?"Higher is better":"Lower is better"}</em>`;
     raEl.innerHTML=raHtml;
     if(exclCount){
@@ -9926,14 +10008,14 @@ function renderBenchmarks(){
       const avg=lq2?(md2[lq2]?.group_avg):null;
       return {g:kv[0],val:(avg!=null&&ok(avg,m.f))?avg:null};
     }).filter(function(e){return e.val!==null;}).sort(function(a,b){return m.hi?b.val-a.val:a.val-b.val;});
-    CH["bChart"]=new Chart(document.getElementById("bChart"),{type:"bar",data:{labels:grpEnts.map(function(e){return_aceL(e.g);}),datasets:[{_fmt:m.f,data:grpEnts.map(function(e){return e.val;}),backgroundColor:grpEnts.map(function(e){return e.g===S.group?col:NA(.18);}),borderColor:grpEnts.map(function(e){return e.g===S.group?col:NA(.3);}),borderWidth:grpEnts.map(function(e){return e.g===S.group?2:1;}),borderRadius:3}]},
+    CH["bChart"]=new Chart(document.getElementById("bChart"),{type:"bar",data:{labels:grpEnts.map(function(e){return _aceL(e.g);}),datasets:[{_fmt:m.f,data:grpEnts.map(function(e){return e.val;}),backgroundColor:grpEnts.map(function(e){return e.g===S.group?col:NA(.18);}),borderColor:grpEnts.map(function(e){return e.g===S.group?col:NA(.3);}),borderWidth:grpEnts.map(function(e){return e.g===S.group?2:1;}),borderRadius:3}]},
       options:{...CD,indexAxis:"y",scales:{x:{ticks:{color:"#5878a0",font:{size:10},callback:function(v){return fv(v,m.f);}},grid:{color:"rgba(12,36,64,.05)"}},y:{ticks:{color:function(ctx){return ctx.tick.label===_aceL(S.group)?"var(--n8)":"#5878a0";},font:{size:11}},grid:{display:false}}},plugins:{...CD.plugins,tooltip:{...CD.plugins.tooltip,callbacks:{label:function(ctx){return " "+fv(ctx.raw,m.f);}}}}}});
-    CH["bChart"].config.plugins=[avgLines([[ok(DB.ace_averages[m.k]?.[lqv],m.f)?DB.ace_averages[m.k][lqv]:null,m.f,GA(.8),"ACE"]])];
+    CH["bChart"].config.plugins=[avgLines([[ok(_aAv()[m.k]?.[lqv],m.f)?_aAv()[m.k][lqv]:null,m.f,GA(.8),"ACE"]])];
     CH["bChart"].update();
   }else{
     CH["bChart"]=new Chart(document.getElementById("bChart"),{type:"bar",data:{labels:activeEntries.map(e=>peerLbl(e.co)),datasets:[{_fmt:m.f,data:activeEntries.map(e=>e.val),backgroundColor:activeEntries.map(e=>e.co===S.company?col:NA(.2)),borderColor:activeEntries.map(e=>e.co===S.company?col:NA(.35)),borderWidth:activeEntries.map(e=>e.co===S.company?2:1),borderRadius:3}]},
       options:{...CD,indexAxis:"y",scales:{x:{ticks:{color:"#5878a0",font:{size:10},callback:v=>fv(v,m.f)},grid:{color:"rgba(12,36,64,.05)"}},y:{ticks:{color:ctx=>(ctx.tick.label===S.company||ctx.tick.label===coDisp(S.company))?"var(--n8)":"#5878a0",font:{size:11}},grid:{display:false}}},plugins:{...CD.plugins,tooltip:{...CD.plugins.tooltip,callbacks:{label:ctx=>` ${fv(ctx.raw,m.f)}`}}}}});
-    CH["bChart"].config.plugins=[avgLines([[qd.group_avg,m.f,NA(.75),"Grp"],[ok(DB.ace_averages[m.k]?.[lqv],m.f)?DB.ace_averages[m.k][lqv]:null,m.f,GA(.8),"ACE"]])];
+    CH["bChart"].config.plugins=[avgLines([[qd.group_avg,m.f,NA(.75),"Grp"],[ok(_aAv()[m.k]?.[lqv],m.f)?_aAv()[m.k][lqv]:null,m.f,GA(.8),"ACE"]])];
     CH["bChart"].update();
   }
   buildPeerTable(gd,cos,lqv);
@@ -9944,6 +10026,28 @@ function renderBenchmarks(){
   const labSec=document.createElement("div");labSec.id="bLabSection";
   const grpRecs=getGrpRecs(S.group);
   const rec=getFinRecord(S.company,S.group);
+  if(_aceProf.cur==="pace"){
+    labSec.innerHTML='<div class="stitle sa mb3" style="margin-top:20px">Billing & Wage Rates <span style="font-size:9px;font-weight:400;color:var(--tx4)">From latest financial submission</span></div>'+
+      '<div class="g2 mb4">'+
+      '<div class="card" style="padding:20px 24px"><div class="fb mb3"><div><div class="ct">Pest Control Billable Rate</div><div class="cs">Peers in PACE</div></div></div><div id="maintBillPeers"></div></div>'+
+      '<div class="card" style="padding:20px 24px"><div class="fb mb3"><div><div class="ct">Pest Control Hourly Wage Rate</div><div class="cs">Peers in PACE</div></div></div><div id="constBillPeers"></div></div>'+
+      '</div>';
+    var _pc2=document.getElementById("peerTbl")?.closest(".card"),_pt2=_pc2?.previousElementSibling;
+    if(_pt2&&_pt2.parentNode===bWrap)bWrap.insertBefore(labSec,_pt2);else bWrap.appendChild(labSec);
+    var _gm=DB.groups[S.group]&&DB.groups[S.group].metrics||{};
+    ["Avg Billable Rate","Avg Wage Rate"].forEach(function(key,ix){
+      var wrap=document.getElementById(ix===0?"maintBillPeers":"constBillPeers");if(!wrap)return;
+      var md=_gm[key]||{},qv=lq(md),cs=(qv&&md[qv]&&md[qv].companies)||{};
+      var ents=Object.keys(cs).map(function(c){return {co:c,v:cs[c],self:c===S.company};}).filter(function(e){return e.v>0;}).sort(function(a,b){return b.v-a.v;});
+      if(!ents.length){wrap.innerHTML='<div style="font-size:11px;color:var(--tx3)">No data</div>';return;}
+      var mx=Math.max.apply(null,ents.map(function(e){return e.v;}));wrap.innerHTML="";
+      ents.forEach(function(e){var d=document.createElement("div");d.className="pcb";
+        d.innerHTML='<span class="pcb-l" title="'+e.co+'" style="color:'+(e.self?col:'var(--tx3)')+';font-weight:'+(e.self?700:400)+'">'+(typeof peerLbl==="function"?peerLbl(e.co):e.co)+'</span><div class="pcb-t"><div class="pcb-f" style="width:'+(e.v/mx*100)+'%;background:'+(e.self?col:'rgba(38,38,101,.2)')+'"></div></div><span class="pcb-v" style="color:'+(e.self?col:'var(--tx2)')+'">$'+e.v.toFixed(2)+'/hr</span>';wrap.appendChild(d);});
+      var av=ents.reduce(function(a,e){return a+e.v;},0)/ents.length,nt=document.createElement("div");
+      nt.style.cssText='margin-top:8px;padding-top:7px;border-top:1px solid var(--bd2);font-size:10px;color:var(--tx3)';
+      nt.textContent='PACE avg: $'+av.toFixed(2)+'/hr - '+ents.length+' reporting';wrap.appendChild(nt);});
+    return;
+  }
   labSec.innerHTML=
     '<div class="stitle sa mb3" style="margin-top:20px">Labor Rates & Revenue Mix <span style="font-size:9px;font-weight:400;color:var(--tx4)">From latest financial submission</span></div>'+
     '<div class="g2 mb4">'+
@@ -9967,7 +10071,7 @@ function renderBenchmarks(){
 function buildPeerTable(gd,cos,lqv){
   const tbl=document.getElementById("peerTbl");tbl.innerHTML="";
   const thead=document.createElement("thead"),hr=document.createElement("tr");
-  ["#","Company","Revenue","GP%","Labor%","OpEx%","Net%","Ratio","AR Days","Rev/TM","ROA%"].forEach(h=>{const th=document.createElement("th");th.textContent=h;hr.appendChild(th);});
+  var _pcols=(_aceProf.cur==="pace")?FM.concat(OM):null;(_pcols?["#","Company"].concat(_pcols.map(m=>m.l)):["#","Company","Revenue","GP%","Labor%","OpEx%","Net%","Ratio","AR Days","Rev/TM","ROA%"]).forEach(h=>{const th=document.createElement("th");th.textContent=h;hr.appendChild(th);});
   thead.appendChild(hr);tbl.appendChild(thead);
   const sm=gd?.metrics?.["Total Sales"]?.[lqv]?.companies||{};
   const sorted=cos.map(co=>({co,rev:sm[co]||0})).sort((a,b)=>b.rev-a.rev);
@@ -9977,7 +10081,8 @@ function buildPeerTable(gd,cos,lqv){
     tr.addEventListener("click",()=>{S.company=co;document.getElementById("cSel").value=co;render();});
     const gv=(k,f)=>{const v=gd?.metrics?.[k]?.[lqv]?.companies?.[co];return ok(v,f)?v:null;};
     const ga=(k,f)=>{const v=gd?.metrics?.[k]?.[lqv]?.group_avg;return ok(v,f)?v:null;};
-    const cols=[{k:"Total Sales",f:"$",hi:true},{k:"Gross Profit %",f:"%",hi:true},{k:"Direct Labor %",f:"%",hi:false},{k:"Operating Expenses %",f:"%",hi:false},{k:"Net Profit %",f:"%",hi:true},{k:"Current Ratio",f:"x",hi:true},{k:"AR Days",f:"d",hi:false},{k:"Revenue Per Team Member",f:"$",hi:true},{k:"Return on Assets %",f:"%",hi:true}];
+    const _acols=[{k:"Total Sales",f:"$",hi:true},{k:"Gross Profit %",f:"%",hi:true},{k:"Direct Labor %",f:"%",hi:false},{k:"Operating Expenses %",f:"%",hi:false},{k:"Net Profit %",f:"%",hi:true},{k:"Current Ratio",f:"x",hi:true},{k:"AR Days",f:"d",hi:false},{k:"Revenue Per Team Member",f:"$",hi:true},{k:"Return on Assets %",f:"%",hi:true}];
+    const cols=_pcols?_pcols.map(m=>({k:m.k,f:m.f,hi:m.hi})):_acols;
     const trk=document.createElement("td");trk.innerHTML=`<span style="font-size:11px;font-weight:700;color:var(--tx4)">${i+1}</span>`;tr.appendChild(trk);
     const trnm=document.createElement("td");trnm.innerHTML=`<span style="display:inline-block;width:7px;height:7px;border-radius:50%;background:${isSel?getCol(co):NA(.3)};margin-right:5px"></span>${peerLbl(co)}`;tr.appendChild(trnm);
     cols.forEach(c=>{const td=document.createElement("td");const v=gv(c.k,c.f);if(v!=null){const avg=ga(c.k,c.f);const good=avg!=null?(c.hi?v>avg:v<avg):null;td.textContent=fv(v,c.f);if(good===true)td.className="up";else if(good===false)td.className="dn";}else{td.textContent=" - ";td.style.color="var(--tx4)";}tr.appendChild(td);});
@@ -10449,18 +10554,18 @@ function renderTrends(){
   const qw=getQW();
   const allDS=cos.map((co,i)=>{const isSel=co===S.company;const cc=COLORS[i%COLORS.length];return{label:peerLbl(co),_fmt:m.f,data:qw.map(q=>{const v=md[q]?.companies?.[co];return ok(v,m.f)?v:null;}),borderColor:isSel?cc:NA(.18),borderWidth:isSel?3:1,pointRadius:isSel?3:0,tension:.35,spanGaps:true,order:isSel?0:1};});
   allDS.push({label:"Group Avg",_fmt:m.f,data:qw.map(q=>ok(md[q]?.group_avg,m.f)?md[q].group_avg:null),borderColor:NA(.75),borderWidth:2.5,borderDash:[6,3],pointRadius:4,pointBackgroundColor:NA(.75),tension:.35,spanGaps:true,order:2});
-  allDS.push({label:"ACE Avg",_fmt:m.f,data:qw.map(q=>ok(DB.ace_averages[m.k]?.[q],m.f)?DB.ace_averages[m.k][q]:null),borderColor:GA(.8),borderWidth:2.5,borderDash:[3,3],pointRadius:4,pointBackgroundColor:GA(.8),tension:.35,spanGaps:true,order:3});
+  allDS.push({label:"ACE Avg",_fmt:m.f,data:qw.map(q=>ok(_aAv()[m.k]?.[q],m.f)?_aAv()[m.k][q]:null),borderColor:GA(.8),borderWidth:2.5,borderDash:[3,3],pointRadius:4,pointBackgroundColor:GA(.8),tension:.35,spanGaps:true,order:3});
   dc("tAllChart");CH["tAllChart"]=new Chart(document.getElementById("tAllChart"),{type:"line",data:{labels:getQWS(),datasets:allDS},options:{...CD,scales:sc(m.f),plugins:{...CD.plugins}}});
   dc("tSoloChart");CH["tSoloChart"]=new Chart(document.getElementById("tSoloChart"),{type:"line",data:{labels:getQWS(),datasets:[
     {label:S.company,_fmt:m.f,data:qw.map(q=>ok(md[q]?.companies?.[S.company],m.f)?md[q].companies[S.company]:null),borderColor:col,borderWidth:3,backgroundColor:col+"18",fill:true,pointRadius:4,pointBackgroundColor:col,pointHoverRadius:6,tension:.35,spanGaps:true},
     {label:"Group Avg",_fmt:m.f,data:qw.map(q=>ok(md[q]?.group_avg,m.f)?md[q].group_avg:null),borderColor:NA(.75),borderWidth:2.5,borderDash:[6,3],pointRadius:4,pointBackgroundColor:NA(.75),tension:.35,spanGaps:true},
-    {label:"ACE Avg",_fmt:m.f,data:getQW().map(q=>ok(DB.ace_averages[m.k]?.[q],m.f)?DB.ace_averages[m.k][q]:null),borderColor:GA(.8),borderWidth:2.5,borderDash:[3,3],pointRadius:4,pointBackgroundColor:GA(.8),tension:.35,spanGaps:true},
+    {label:"ACE Avg",_fmt:m.f,data:getQW().map(q=>ok(_aAv()[m.k]?.[q],m.f)?_aAv()[m.k][q]:null),borderColor:GA(.8),borderWidth:2.5,borderDash:[3,3],pointRadius:4,pointBackgroundColor:GA(.8),tension:.35,spanGaps:true},
   ]},options:{...CD,scales:sc(m.f),plugins:{...CD.plugins}}});
   const qoqD=[],qoqL=[];{const qwStartIdx=QQ.indexOf(qw[0]);for(let i=0;i<qw.length;i++){const q=qw[i],ppq=i>0?qw[i-1]:(qwStartIdx>0?QQ[qwStartIdx-1]:null);if(!ppq)continue;const cur=md[q]?.companies?.[S.company],prev=md[ppq]?.companies?.[S.company];if(ok(cur,m.f)&&ok(prev,m.f)&&prev!==0){const chg=m.f==="$"?(cur-prev)/Math.abs(prev)*100:(cur-prev)*100;qoqD.push(chg);qoqL.push(q.replace(" 20","'"));}}}
   dc("qoqChart");if(qoqD.length){CH["qoqChart"]=new Chart(document.getElementById("qoqChart"),{type:"bar",data:{labels:qoqL,datasets:[{_fmt:m.f,data:qoqD,backgroundColor:qoqD.map(v=>(m.hi?v>=0:v<=0)?GA(.7):NA(.3)),borderColor:qoqD.map(v=>(m.hi?v>=0:v<=0)?GREEN:NAVY),borderWidth:1,borderRadius:3}]},options:{...CD,scales:{x:{ticks:{color:"#5878a0",font:{size:10}},grid:{display:false}},y:{ticks:{color:"#5878a0",font:{size:10},callback:v=>v.toFixed(0)+"%"},grid:{color:"rgba(12,36,64,.05)"}}},plugins:{...CD.plugins,tooltip:{...CD.plugins.tooltip,callbacks:{label:ctx=>` ${ctx.raw.toFixed(1)}${m.f==="$"?"%":"pp"} QoQ`}}}}});}
   dc("distChart");const lqv2=lq(md);if(lqv2){const qd=md[lqv2]||{};const entries=getCos().map(co=>({co,val:qd.companies?.[co]})).filter(e=>ok(e.val,m.f)).sort((a,b)=>m.hi?a.val-b.val:b.val-a.val);
   CH["distChart"]=new Chart(document.getElementById("distChart"),{type:"bar",data:{labels:entries.map(e=>e.co===S.company?S.company:"Peer"),datasets:[{_fmt:m.f,data:entries.map(e=>e.val),backgroundColor:entries.map(e=>e.co===S.company?col:NA(.18)),borderColor:entries.map(e=>e.co===S.company?col:NA(.3)),borderWidth:entries.map(e=>e.co===S.company?2:1),borderRadius:3}]},options:{...CD,scales:{x:{ticks:{color:"#5878a0",font:{size:10}},grid:{display:false}},y:{ticks:{color:"#5878a0",font:{size:10},callback:v=>fv(v,m.f)},grid:{color:"rgba(12,36,64,.05)"}}},plugins:{...CD.plugins,tooltip:{...CD.plugins.tooltip,callbacks:{label:ctx=>` ${ctx.label}: ${fv(ctx.raw,m.f)}`}}}}});
-  CH["distChart"].config.plugins=[hLines([[qd.group_avg,m.f,NA(.75),"Group Avg"],[ok(DB.ace_averages[m.k]?.[lqv2],m.f)?DB.ace_averages[m.k][lqv2]:null,m.f,GA(.8),"ACE Avg"]])];
+  CH["distChart"].config.plugins=[hLines([[qd.group_avg,m.f,NA(.75),"Group Avg"],[ok(_aAv()[m.k]?.[lqv2],m.f)?_aAv()[m.k][lqv2]:null,m.f,GA(.8),"ACE Avg"]])];
   CH["distChart"].update();}
 }
 
@@ -10479,7 +10584,7 @@ function renderAceWide(){
   dc("aceTrendChart");CH["aceTrendChart"]=new Chart(document.getElementById("aceTrendChart"),{type:"line",data:{labels:getQWS(),datasets:[
     {label:S.company,_fmt:m.f,data:getQW().map(q=>ok(md[q]?.companies?.[S.company],m.f)?md[q].companies[S.company]:null),borderColor:col,borderWidth:3,backgroundColor:col+"18",fill:true,pointRadius:4,pointBackgroundColor:col,pointHoverRadius:6,tension:.35,spanGaps:true},
     {label:"Group Avg",_fmt:m.f,data:getQW().map(q=>ok(md[q]?.group_avg,m.f)?md[q].group_avg:null),borderColor:NA(.75),borderWidth:2.5,borderDash:[6,3],pointRadius:4,pointBackgroundColor:NA(.75),tension:.35,spanGaps:true},
-    {label:"ACE Avg",_fmt:m.f,data:getQW().map(q=>ok(DB.ace_averages[m.k]?.[q],m.f)?DB.ace_averages[m.k][q]:null),borderColor:GA(.8),borderWidth:2.5,borderDash:[3,3],pointRadius:4,pointBackgroundColor:GA(.8),tension:.35,spanGaps:true},
+    {label:"ACE Avg",_fmt:m.f,data:getQW().map(q=>ok(_aAv()[m.k]?.[q],m.f)?_aAv()[m.k][q]:null),borderColor:GA(.8),borderWidth:2.5,borderDash:[3,3],pointRadius:4,pointBackgroundColor:GA(.8),tension:.35,spanGaps:true},
   ]},options:{...CD,scales:sc(m.f),plugins:{...CD.plugins}}});
   const pw=document.getElementById("acePercBars");pw.innerHTML="";
   FM.forEach(met=>{
@@ -10502,7 +10607,7 @@ function renderAceWide(){
   sortGroupsPinnedLast(Object.keys(DB.groups)).forEach(grpName=>{
     const gd2=DB.groups[grpName];const isMy=grpName===S.group;const tr=document.createElement("tr");if(isMy)tr.className="hi";
     const tdN=document.createElement("td");tdN.textContent=_aceL(grpName)+(isMy?" \u2605":"");tdN.style.cssText=`font-family:Arial,sans-serif;font-weight:${isMy?700:500}`;tr.appendChild(tdN);
-    FM.forEach(m2=>{const md3=gd2?.metrics?.[m2.k];const lqv=md3?lq(md3):null;const gavg=lqv?md3[lqv]?.group_avg:null;const aavg=lqv?DB.ace_averages[m2.k]?.[lqv]:null;
+    FM.forEach(m2=>{const md3=gd2?.metrics?.[m2.k];const lqv=md3?lq(md3):null;const gavg=lqv?md3[lqv]?.group_avg:null;const aavg=lqv?_aAv()[m2.k]?.[lqv]:null;
       const td=document.createElement("td");
       if(ok(gavg,m2.f)&&ok(aavg,m2.f)){const diff=(gavg-aavg)/Math.abs(aavg)*100;const good=m2.hi?diff>0:diff<0;td.textContent=fv(gavg,m2.f,true);td.className=good?"up":"dn";}
       else if(ok(gavg,m2.f))td.textContent=fv(gavg,m2.f,true);
@@ -10533,7 +10638,7 @@ function renderFinancials(){
     const td0=document.createElement("td");td0.innerHTML=`${m.l}<span class="sub2">${S.company}</span>`;tr.appendChild(td0);
     getQW().forEach(q=>{const td=document.createElement("td");const v=md[q]?.companies?.[S.company];td.textContent=ok(v,m.f)?fv(v,m.f):" - ";if(q===lqv)td.className="cq";tr.appendChild(td);});
     const tdg=document.createElement("td"),tda=document.createElement("td");tdg.className="cq";tda.className="cq";
-    if(lqv){const v=md[lqv]?.companies?.[S.company],gavg=md[lqv]?.group_avg,aavg=DB.ace_averages[m.k]?.[lqv];
+    if(lqv){const v=md[lqv]?.companies?.[S.company],gavg=md[lqv]?.group_avg,aavg=_aAv()[m.k]?.[lqv];
       if(ok(v,m.f)&&ok(gavg,m.f)){const d=(v-gavg)/Math.abs(gavg)*100;const good=m.hi?d>0:d<0;tdg.className="cq "+(good?"up":"dn");tdg.textContent=(d>=0?"+":"")+d.toFixed(1)+"%";}else tdg.textContent=" - ";
       if(ok(v,m.f)&&ok(aavg,m.f)){const d=(v-aavg)/Math.abs(aavg)*100;const good=m.hi?d>0:d<0;tda.className="cq "+(good?"up":"dn");tda.textContent=(d>=0?"+":"")+d.toFixed(1)+"%";}else tda.textContent=" - ";}
     tr.appendChild(tdg);tr.appendChild(tda);tbody.appendChild(tr);
@@ -10558,7 +10663,7 @@ function renderFinancials(){
   CH["revDetail"]=new Chart(document.getElementById("revDetail"),{type:"bar",data:{labels:getQWS(),datasets:[
     {label:S.company,_fmt:"$",data:getQW().map(q=>ok(sm[q]?.companies?.[S.company],"$")?sm[q].companies[S.company]:null),backgroundColor:col+"cc",borderColor:col,borderWidth:1,borderRadius:3,spanGaps:true},
     {label:"Group Avg",_fmt:"$",data:getQW().map(q=>ok(sm[q]?.group_avg,"$")?sm[q].group_avg:null),type:"line",borderColor:NA(.75),borderWidth:2.5,borderDash:[5,3],pointRadius:4,pointBackgroundColor:NA(.75),tension:.3,spanGaps:true,fill:false},
-    {label:"ACE Avg",_fmt:"$",data:getQW().map(q=>ok(DB.ace_averages["Total Sales"]?.[q],"$")?DB.ace_averages["Total Sales"][q]:null),type:"line",borderColor:GA(.8),borderWidth:2.5,borderDash:[3,2],pointRadius:4,pointBackgroundColor:GA(.8),tension:.3,spanGaps:true,fill:false},
+    {label:"ACE Avg",_fmt:"$",data:getQW().map(q=>ok(_aAv()["Total Sales"]?.[q],"$")?_aAv()["Total Sales"][q]:null),type:"line",borderColor:GA(.8),borderWidth:2.5,borderDash:[3,2],pointRadius:4,pointBackgroundColor:GA(.8),tension:.3,spanGaps:true,fill:false},
   ]},options:{...CD,scales:sc("$"),plugins:{...CD.plugins}}});
   dc("costChart");const lm=gd?.metrics?.["Direct Labor %"]||{},om=gd?.metrics?.["Operating Expenses %"]||{};
   buildLeg(document.getElementById("costLeg"),[{label:`Labor % (${S.company})`,color:col},{label:`OpEx % (${S.company})`,color:GREEN},{label:"Grp Avg Labor",color:NAVY,dash:[5,3]},{label:"Grp Avg OpEx",color:GA(.7),dash:[5,3]}]);
@@ -10590,12 +10695,12 @@ function drawSpark(id,data,col,labels){
 }
 function drawThreeLine(id,key,f,col){
   dc(id);const gd=DB.groups[S.group];const md=gd?.metrics?.[key]||{};
-  const qs=getQW().filter(q=>(f==="gpa"?gpaQOk(q):true)&&(ok(md[q]?.companies?.[S.company],f)||ok(md[q]?.group_avg,f)||ok(DB.ace_averages[key]?.[q],f)));
+  const qs=getQW().filter(q=>(f==="gpa"?gpaQOk(q):true)&&(ok(md[q]?.companies?.[S.company],f)||ok(md[q]?.group_avg,f)||ok(_aAv()[key]?.[q],f)));
   const canvas=document.getElementById(id);if(!canvas||!qs.length)return;
   CH[id]=new Chart(canvas,{type:"line",data:{labels:qs.map(q=>q.replace(" 20","'")),datasets:[
     {label:S.company,_fmt:f,data:qs.map(q=>ok(md[q]?.companies?.[S.company],f)?md[q].companies[S.company]:null),borderColor:col,borderWidth:3,backgroundColor:col+"18",fill:true,pointRadius:3,pointBackgroundColor:col,pointHoverRadius:5,tension:.35,spanGaps:true},
     {label:"Group Avg",_fmt:f,data:qs.map(q=>ok(md[q]?.group_avg,f)?md[q].group_avg:null),borderColor:NA(.75),borderWidth:2.5,borderDash:[6,3],pointRadius:4,pointBackgroundColor:NA(.75),pointHoverRadius:5,tension:.35,spanGaps:true},
-    {label:"ACE Avg",_fmt:f,data:qs.map(q=>ok(DB.ace_averages[key]?.[q],f)?DB.ace_averages[key][q]:null),borderColor:GA(.8),borderWidth:2.5,borderDash:[3,3],pointRadius:4,pointBackgroundColor:GA(.8),pointHoverRadius:5,tension:.35,spanGaps:true},
+    {label:"ACE Avg",_fmt:f,data:qs.map(q=>ok(_aAv()[key]?.[q],f)?_aAv()[key][q]:null),borderColor:GA(.8),borderWidth:2.5,borderDash:[3,3],pointRadius:4,pointBackgroundColor:GA(.8),pointHoverRadius:5,tension:.35,spanGaps:true},
   ]},options:{...CD,scales:sc(f),plugins:{...CD.plugins}}});
 }
 function buildMtabs(cid,onClick,activeM,ml){
@@ -10896,7 +11001,7 @@ function buildGpaLatestRow(gd,col){
     // companies in the same group never makes the group average appear to change.
     const grpLqv=lqGpa(md);
     const gavg=grpLqv?md[grpLqv]&&md[grpLqv].group_avg:null;
-    const aavg=DB.ace_averages[gm.k]&&DB.ace_averages[gm.k][grpLqv];
+    const aavg=_aAv()[gm.k]&&_aAv()[gm.k][grpLqv];
     const pqv=lqv?(pqCo(md,S.company,lqv)||pq(lqv)):null,pv=pqv?md[pqv]&&md[pqv].companies&&md[pqv].companies[S.company]:null;
     const qoq=(ok(v,'gpa')&&ok(pv,'gpa'))?v-pv:null;
     const vc=gpaCol(v),letter=ok(v,'gpa')?gradeFromVal(v):' - ';
@@ -10934,14 +11039,14 @@ function buildPillarCharts(gd,col){
     buildLeg(document.getElementById(p.leg),[{label:S.company,color:col,thick:3},{label:'Group Avg',color:'rgba(38,38,101,.6)',dash:[6,3],thick:2},{label:'ACE Avg',color:'rgba(7,126,63,.6)',dash:[3,3],thick:2}]);
     dc(p.ch);
     const md=gd&&gd.metrics&&gd.metrics[p.k]||{};
-    const qs=getQW().filter(function(q){return gpaQOk(q)&&(ok(md[q]&&md[q].companies&&md[q].companies[S.company],'gpa')||ok(md[q]&&md[q].group_avg,'gpa')||ok(DB.ace_averages[p.k]&&DB.ace_averages[p.k][q],'gpa'));});
+    const qs=getQW().filter(function(q){return gpaQOk(q)&&(ok(md[q]&&md[q].companies&&md[q].companies[S.company],'gpa')||ok(md[q]&&md[q].group_avg,'gpa')||ok(_aAv()[p.k]&&_aAv()[p.k][q],'gpa'));});
     if(!qs.length)return;
     const cnv=document.getElementById(p.ch);if(!cnv)return;
     const pcol=p.col;
     CH[p.ch]=new Chart(cnv,{type:'line',data:{labels:qs.map(function(q){return q.replace(' 20',"'");}),datasets:[
       {label:S.company,data:qs.map(function(q){return ok(md[q]&&md[q].companies&&md[q].companies[S.company],'gpa')?md[q].companies[S.company]:null;}),borderColor:col,borderWidth:3,backgroundColor:col+'22',fill:true,pointRadius:4,tension:.35,spanGaps:true},
       {label:'Group',data:qs.map(function(q){return ok(md[q]&&md[q].group_avg,'gpa')?md[q].group_avg:null;}),borderColor:'rgba(38,38,101,.6)',borderWidth:2,borderDash:[6,3],pointRadius:3,tension:.35,spanGaps:true},
-      {label:'ACE',data:qs.map(function(q){return ok(DB.ace_averages[p.k]&&DB.ace_averages[p.k][q],'gpa')?DB.ace_averages[p.k][q]:null;}),borderColor:'rgba(7,126,63,.6)',borderWidth:2,borderDash:[3,3],pointRadius:3,tension:.35,spanGaps:true}
+      {label:'ACE',data:qs.map(function(q){return ok(_aAv()[p.k]&&_aAv()[p.k][q],'gpa')?_aAv()[p.k][q]:null;}),borderColor:'rgba(7,126,63,.6)',borderWidth:2,borderDash:[3,3],pointRadius:3,tension:.35,spanGaps:true}
     ]},options:{responsive:true,maintainAspectRatio:false,animation:{duration:350},plugins:{legend:{display:false},tooltip:{backgroundColor:"rgba(8,24,40,.93)",titleColor:"#e0eaf8",bodyColor:"#90b8d8",padding:10,cornerRadius:8}},scales:{x:{ticks:{color:"#5878a0",font:{size:10}},grid:{color:"rgba(12,36,64,.05)"}},y:{min:0,max:4,ticks:{color:"#5878a0",font:{size:10},callback:function(v){return v===0?'F':v===1?'D':v===2?'C':v===3?'B':v===4?'A':'';}},grid:{color:"rgba(12,36,64,.05)"}}}}});
   });
 }
@@ -10950,13 +11055,13 @@ function buildGpaOverall(gd,col){
   buildLeg(document.getElementById('gpaOvLeg'),[{label:S.company,color:col,thick:3},{label:'Group Avg',color:'rgba(38,38,101,.6)',dash:[6,3],thick:2},{label:'ACE Avg',color:'rgba(7,126,63,.6)',dash:[3,3],thick:2}]);
   dc('gpaOvChart');
   const md=gd&&gd.metrics&&gd.metrics['Overall GPA']||{};
-  const qs=getQW().filter(function(q){return gpaQOk(q)&&(ok(md[q]&&md[q].companies&&md[q].companies[S.company],'gpa')||ok(md[q]&&md[q].group_avg,'gpa')||ok(DB.ace_averages['Overall GPA']&&DB.ace_averages['Overall GPA'][q],'gpa'));});
+  const qs=getQW().filter(function(q){return gpaQOk(q)&&(ok(md[q]&&md[q].companies&&md[q].companies[S.company],'gpa')||ok(md[q]&&md[q].group_avg,'gpa')||ok(_aAv()['Overall GPA']&&_aAv()['Overall GPA'][q],'gpa'));});
   if(!qs.length)return;
   const cnv=document.getElementById('gpaOvChart');if(!cnv)return;
   CH['gpaOvChart']=new Chart(cnv,{type:'line',data:{labels:qs.map(function(q){return q.replace(' 20',"'");}),datasets:[
     {label:S.company,data:qs.map(function(q){return ok(md[q]&&md[q].companies&&md[q].companies[S.company],'gpa')?md[q].companies[S.company]:null;}),borderColor:col,borderWidth:3,backgroundColor:col+'22',fill:true,pointRadius:5,tension:.35,spanGaps:true},
     {label:'Group',data:qs.map(function(q){return ok(md[q]&&md[q].group_avg,'gpa')?md[q].group_avg:null;}),borderColor:'rgba(38,38,101,.6)',borderWidth:2,borderDash:[6,3],pointRadius:3,tension:.35,spanGaps:true},
-    {label:'ACE',data:qs.map(function(q){return ok(DB.ace_averages['Overall GPA']&&DB.ace_averages['Overall GPA'][q],'gpa')?DB.ace_averages['Overall GPA'][q]:null;}),borderColor:'rgba(7,126,63,.6)',borderWidth:2,borderDash:[3,3],pointRadius:3,tension:.35,spanGaps:true}
+    {label:'ACE',data:qs.map(function(q){return ok(_aAv()['Overall GPA']&&_aAv()['Overall GPA'][q],'gpa')?_aAv()['Overall GPA'][q]:null;}),borderColor:'rgba(7,126,63,.6)',borderWidth:2,borderDash:[3,3],pointRadius:3,tension:.35,spanGaps:true}
   ]},options:{responsive:true,maintainAspectRatio:false,animation:{duration:350},plugins:{legend:{display:false}},scales:{x:{ticks:{color:"#5878a0",font:{size:10}},grid:{color:"rgba(12,36,64,.05)"}},y:{min:0,max:4,ticks:{color:"#5878a0",font:{size:10},callback:function(v){return v===0?'F':v===1?'D':v===2?'C':v===3?'B':v===4?'A':'';}}}}}});
 }
 
@@ -10973,7 +11078,7 @@ function buildGpaQtrDetail(gd){
     const qd=md[lqv];
     const v=qd&&qd.companies&&qd.companies[S.company];
     const gavg=qd&&qd.group_avg;
-    const aavg=DB.ace_averages[p.k]&&DB.ace_averages[p.k][lqv];
+    const aavg=_aAv()[p.k]&&_aAv()[p.k][lqv];
     const vc=gpaCol(v),letter=ok(v,'gpa')?gradeFromVal(v):' - ';
     const vsG=ok(v,'gpa')&&ok(gavg,'gpa')?v-gavg:null;
     const row=document.createElement('div');
@@ -11047,7 +11152,7 @@ function buildGpaHistTable(gd){
     const tdG=document.createElement('td'),tdA=document.createElement('td');
     if(lqv2){
       const v2=md[lqv2]&&md[lqv2].companies&&md[lqv2].companies[S.company];
-      const g2=md[lqv2]&&md[lqv2].group_avg,a2=DB.ace_averages[gk]&&DB.ace_averages[gk][lqv2];
+      const g2=md[lqv2]&&md[lqv2].group_avg,a2=_aAv()[gk]&&_aAv()[gk][lqv2];
       if(ok(v2,'gpa')&&ok(g2,'gpa')){const d=v2-g2;tdG.className='cq '+(d>0?'up':'dn');tdG.textContent=(d>0?'+':'')+d.toFixed(2);}else tdG.textContent=' - ';
       if(ok(v2,'gpa')&&ok(a2,'gpa')){const d=v2-a2;tdA.className='cq '+(d>0?'up':'dn');tdA.textContent=(d>0?'+':'')+d.toFixed(2);}else tdA.textContent=' - ';
     }
@@ -11078,7 +11183,7 @@ function getAllCompanies(grp){
     });
     // Also include any company that has reported data but isn't in the official roster list —
     // otherwise network-wide aggregates (Combined Revenue, Avg Net Profit, etc.) silently exclude
-    // them while DB.ace_averages (used by Peer Benchmarks / Overview) includes them, producing two
+    // them while _aAv() (used by Peer Benchmarks / Overview) includes them, producing two
     // different "ACE average" numbers for the same metric/quarter.
     Object.values(g.metrics||{}).forEach(function(md){
       Object.values(md||{}).forEach(function(qd){
@@ -11284,13 +11389,13 @@ function netKpiCard(mk,grp,cls,scope){
   if(pct!=null){qoqEl.className="kqoq";qoqEl.style.color="var(--tx3)";qoqEl.textContent=pct.toFixed(0)+"% at target";qoqEl.title="% of companies at or better than the ACE target";}
   foot.appendChild(avgEl);foot.appendChild(qoqEl);card.appendChild(foot);
   // Draw sparkline after card is in DOM — a single line showing the network average
-  // (DB.ace_averages, the same authoritative source the drill-down chart reads from).
+  // (_aAv(), the same authoritative source the drill-down chart reads from).
   // This used to also plot a second, independently-recomputed "co" line that was meant
   // to match but could drift from it, making it look like there were two overlapping/
   // conflicting trends in what is supposed to be just "the average."
   setTimeout(function(){
     var isGpa=isGpaMk(mk);
-    var aceVal=function(q){return DB.ace_averages[mk]&&DB.ace_averages[mk][q]!=null?DB.ace_averages[mk][q]:null;};
+    var aceVal=function(q){return _aAv()[mk]&&_aAv()[mk][q]!=null?_aAv()[mk][q]:null;};
     var qwSpark=_trimToDataRange(isGpa?QQ.filter(gpaQOk):QQ,aceVal);
     var spLabels=qwSpark.map(function(q){return q.replace(" 20","'");});
     var spData=qwSpark.map(function(q){return{co:aceVal(q),avg:null};});
@@ -11380,7 +11485,7 @@ function netTrendChart(containerId,mk,f,grp){
   var cnv=document.getElementById(cid);if(!cnv)return;
   var isAll=grp=="__ALL__";var gpa=isGpaMk(mk);var qw=gpa?getQW().filter(gpaQOk):getQW();var labels=qw.map(function(q){return q.replace(" 20","'");});var ds=[];
   if(!isAll&&DB.groups[grp]){var md=DB.groups[grp].metrics[mk]||{};ds.push({label:_aceL(grp),data:qw.map(function(q){return md[q]&&ok(md[q].group_avg,f)?md[q].group_avg:null;}),borderColor:NAVY,borderWidth:2.5,backgroundColor:NA(.1),fill:true,pointRadius:3,tension:.35,spanGaps:true});}
-  ds.push({label:"ACE Avg",data:qw.map(function(q){var v=DB.ace_averages[mk]&&DB.ace_averages[mk][q];return v!=null?v:null;}),borderColor:isAll?GREEN:GA(.6),borderWidth:isAll?2.5:2,borderDash:isAll?undefined:[4,3],backgroundColor:isAll?GA(.08):undefined,fill:isAll,pointRadius:3,tension:.35,spanGaps:true});
+  ds.push({label:"ACE Avg",data:qw.map(function(q){var v=_aAv()[mk]&&_aAv()[mk][q];return v!=null?v:null;}),borderColor:isAll?GREEN:GA(.6),borderWidth:isAll?2.5:2,borderDash:isAll?undefined:[4,3],backgroundColor:isAll?GA(.08):undefined,fill:isAll,pointRadius:3,tension:.35,spanGaps:true});
   dc(cid);CH[cid]=new Chart(cnv,{type:"line",data:{labels:labels,datasets:ds},options:Object.assign({},CD,{scales:sc(f),plugins:Object.assign({},CD.plugins,{
     tooltip:Object.assign({},CD.plugins.tooltip,{callbacks:{label:function(ctx){return " "+ctx.dataset.label+": "+fvTip(ctx.raw,f);}}})
   })})});
@@ -11395,7 +11500,7 @@ function netAllGrpChart(containerId,mk,f){
   var groups=sortGroupsPinnedLast(Object.keys(DB.groups));var gpa2=isGpaMk(mk);var qw=gpa2?getQW().filter(gpaQOk):getQW();var labels=qw.map(function(q){return q.replace(" 20","'");});
   var hl=S.netGroup!="__ALL__"?S.netGroup:null;
   var ds=groups.map(function(g,gi){var md=DB.groups[g].metrics[mk]||{};var isHl=hl&&g==hl;return{label:_aceL(g),data:qw.map(function(q){return md[q]&&ok(md[q].group_avg,f)?md[q].group_avg:null;}),borderColor:isHl?NAVY:COLORS[gi%COLORS.length],borderWidth:isHl?3:1.5,pointRadius:isHl?4:2,tension:.35,spanGaps:true,order:isHl?0:1};});
-  ds.push({label:"Network",data:qw.map(function(q){var v=DB.ace_averages[mk]&&DB.ace_averages[mk][q];return v!=null?v:null;}),borderColor:"rgba(0,0,0,.55)",borderWidth:2.5,borderDash:[5,3],pointRadius:3,tension:.35,spanGaps:true,order:-1});
+  ds.push({label:"Network",data:qw.map(function(q){var v=_aAv()[mk]&&_aAv()[mk][q];return v!=null?v:null;}),borderColor:"rgba(0,0,0,.55)",borderWidth:2.5,borderDash:[5,3],pointRadius:3,tension:.35,spanGaps:true,order:-1});
   dc(cid);CH[cid]=new Chart(cnv,{type:"line",data:{labels:labels,datasets:ds},options:Object.assign({},CD,{plugins:Object.assign({},CD.plugins||{},{legend:{display:false},
     tooltip:Object.assign({},CD.plugins.tooltip,{callbacks:{label:function(ctx){return " "+ctx.dataset.label+": "+fvTip(ctx.raw,f);}}})
   }),scales:sc(f)})});
@@ -11540,7 +11645,7 @@ function netCompTable(root,mk,f,hi){
     var pqv2=pq(lqv);var pvals=pqv2&&md[pqv2]?Object.values(md[pqv2].companies).filter(function(v){return v!=null&&ok(v,f);}):[];
     var pa=pvals.length?pvals.reduce(function(a,b){return a+b;})/pvals.length:null;
     var qoq=pa!=null&&pa!=0?((avg-pa)/Math.abs(pa))*100:null;
-    var netAvgV=DB.ace_averages[mk]&&DB.ace_averages[mk][lqv];
+    var netAvgV=_aAv()[mk]&&_aAv()[mk][lqv];
     var vsNet=netAvgV!=null&&ok(netAvgV,f)?((avg-netAvgV)/Math.abs(netAvgV))*100:null;
     rows.push({g:g,avg:avg,med:med,qoq:qoq,vsNet:vsNet,n:vals.length,lqv:lqv});
   });
@@ -11913,7 +12018,7 @@ function renderNetOverview(){
   mgrid.style.cssText="display:grid;grid-template-columns:repeat(auto-fill,minmax(195px,1fr));gap:12px;margin-bottom:28px;";
 
   ALL_METRICS_OV.forEach(function(m,mi){
-    var aceVal=DB.ace_averages[m.mk]&&DB.ace_averages[m.mk][CQ]!=null?DB.ace_averages[m.mk][CQ]:null;
+    var aceVal=_aAv()[m.mk]&&_aAv()[m.mk][CQ]!=null?_aAv()[m.mk][CQ]:null;
     if(aceVal==null){
       var allV2=[];
       Object.entries(DB.groups).forEach(function(kv){
@@ -12011,9 +12116,9 @@ function renderNetOverview(){
       var cid="nov_m_"+mi;
       var isGpa2=isGpaMk(m.mk);
       var _allQ=isGpa2?QQ.filter(gpaQOk):QQ;
-      var qw2=_trimToDataRange(_allQ,function(q){return DB.ace_averages[m.mk]&&DB.ace_averages[m.mk][q]!=null?DB.ace_averages[m.mk][q]:null;});
+      var qw2=_trimToDataRange(_allQ,function(q){return _aAv()[m.mk]&&_aAv()[m.mk][q]!=null?_aAv()[m.mk][q]:null;});
       var spD2=qw2.map(function(q){
-        var v=DB.ace_averages[m.mk]&&DB.ace_averages[m.mk][q]!=null?DB.ace_averages[m.mk][q]:null;
+        var v=_aAv()[m.mk]&&_aAv()[m.mk][q]!=null?_aAv()[m.mk][q]:null;
         return{co:v,avg:null};
       });
       drawSpark(cid,spD2,NAVY,qw2.map(function(q){return q.replace(" 20","'");}));
@@ -12105,8 +12210,8 @@ function renderNetTimeMachine(){
         });
       });
     }
-    var tsAvg=DB.ace_averages["Total Sales"]&&DB.ace_averages["Total Sales"][q]!=null
-      ?DB.ace_averages["Total Sales"][q]
+    var tsAvg=_aAv()["Total Sales"]&&_aAv()["Total Sales"][q]!=null
+      ?_aAv()["Total Sales"][q]
       :(function(){var allV=[];var _tsHome=_canonicalCoGroupMap();Object.entries(DB.groups).forEach(function(kv){if(ACE_AVG_EXCLUDED_GROUPS.indexOf(kv[0])!==-1)return;var qd=kv[1].metrics["Total Sales"]&&kv[1].metrics["Total Sales"][q];if(qd)Object.keys(qd.companies||{}).forEach(function(co){if((_tsHome[co.trim().toLowerCase()]||kv[0])!==kv[0])return;var x=qd.companies[co];if(x!=null&&ok(x,"$"))allV.push(x);});});return allV.length?allV.reduce(function(a,b){return a+b;},0)/allV.length:null;})();
 
     var card=document.createElement("div");
@@ -12233,7 +12338,7 @@ function renderNetTimeMachine(){
   var lowerIsBetter={"Direct Labor %":1,"Operating Expenses %":1,"AR Days":1,"Employee Turnover %":1};
 
   function getNetAvg(mk,fmt,q){
-    var v=DB.ace_averages[mk]&&DB.ace_averages[mk][q]!=null?DB.ace_averages[mk][q]:null;
+    var v=_aAv()[mk]&&_aAv()[mk][q]!=null?_aAv()[mk][q]:null;
     if(v==null){
       var allV=[];
       Object.entries(DB.groups).forEach(function(kv){if(ACE_AVG_EXCLUDED_GROUPS.indexOf(kv[0])!==-1)return;var qd=kv[1].metrics[mk]&&kv[1].metrics[mk][q];if(qd)Object.values(qd.companies||{}).forEach(function(x){if(x!=null&&ok(x,fmt))allV.push(x);});});
@@ -12332,9 +12437,9 @@ function renderNetTimeMachine(){
     ALL_METRICS_OV.forEach(function(m,mi){
       var cid="tm_m_"+mi;
       var isGpa=isGpaMk(m.mk);
-      var qw=_trimToDataRange(isGpa?QQ.filter(gpaQOk):QQ,function(q){return DB.ace_averages[m.mk]&&DB.ace_averages[m.mk][q]!=null?DB.ace_averages[m.mk][q]:null;});
+      var qw=_trimToDataRange(isGpa?QQ.filter(gpaQOk):QQ,function(q){return _aAv()[m.mk]&&_aAv()[m.mk][q]!=null?_aAv()[m.mk][q]:null;});
       var spD=qw.map(function(q){
-        var v=DB.ace_averages[m.mk]&&DB.ace_averages[m.mk][q]!=null?DB.ace_averages[m.mk][q]:null;
+        var v=_aAv()[m.mk]&&_aAv()[m.mk][q]!=null?_aAv()[m.mk][q]:null;
         return{co:v,avg:null};
       });
       drawSpark(cid,spD,NAVY,qw.map(function(q){return q.replace(" 20","'");}));
@@ -12492,7 +12597,7 @@ function renderNetFinancials(){
     // Network avg row first
     var netTr=document.createElement("tr");netTr.style.cssText="background:var(--n0);font-weight:700";
     var td0=document.createElement("td");td0.innerHTML='<strong style="color:var(--n6)">Network Avg</strong>';netTr.appendChild(td0);
-    getQW().forEach(function(q){var v=DB.ace_averages[mk]&&DB.ace_averages[mk][q];var td=document.createElement("td");td.style.cssText="text-align:right;color:var(--n5);font-weight:700";td.textContent=v!=null?fv(v,f2):" - ";netTr.appendChild(td);});
+    getQW().forEach(function(q){var v=_aAv()[mk]&&_aAv()[mk][q];var td=document.createElement("td");td.style.cssText="text-align:right;color:var(--n5);font-weight:700";td.textContent=v!=null?fv(v,f2):" - ";netTr.appendChild(td);});
     tbody.appendChild(netTr);
     groups.forEach(function(g){
       var md=DB.groups[g].metrics[mk]||{};var isHl=grp!="__ALL__"&&g==grp;
@@ -14635,7 +14740,7 @@ function exportCompany(){
   try{
     // Build stripped DB with only this group, peers anonymised to numbers
     const grpData=DB.groups[S.group];
-    const singleDB={groups:{},ace_averages:DB.ace_averages||{}};
+    const singleDB={groups:{},ace_averages:_aAv()||{}};
     var peerScrubMap={};
     if(grpData){
       const anonGrp=JSON.parse(JSON.stringify(grpData));
@@ -14780,7 +14885,7 @@ function exportCompany(){
       // down to just this one group's own average, on this call and every one
       // after a Live Sync refresh. recomputeAce() is guarded to restore this
       // snapshot instead of recomputing it whenever ACE_SOLO_COMPANY is set.
-      +"  window.__ACE_ORIG_NETWORK_AVERAGES=JSON.parse(JSON.stringify(BASE_DB.ace_averages||{}));\n"
+      +"  window.__ACE_ORIG_NETWORK_AVERAGES=JSON.parse(JSON.stringify(BASE__aAv()||{}));\n"
       +"  recomputeAce();\n"
       +"  DB.groups=JSON.parse(JSON.stringify(BASE_DB.groups));\n"
       +"  S.group="+grpJ+";\n"
@@ -14968,7 +15073,7 @@ function exportGroup(mode){
     // names are kept everywhere (anonG/anon below become identity functions) —
     // the only thing that still varies in "normal" mode is owner names inside
     // FINANCIAL_DATA, which are always redacted regardless of mode. ──
-    const groupDB={groups:{},ace_averages:DB.ace_averages||{}};
+    const groupDB={groups:{},ace_averages:_aAv()||{}};
     const allNameMaps={}; // groupKey -> {realName: numberString}
     Object.keys(DB.groups).forEach(function(gk){
       const gd=JSON.parse(JSON.stringify(DB.groups[gk]));
@@ -15320,7 +15425,7 @@ function exportFacilitator(facilitatorName){
     var firstCo=(firstGrpData&&firstGrpData.companies&&firstGrpData.companies[0])||"";
 
     // Keep ALL groups in BASE_DB (scale comparison needs network-wide data); real names throughout
-    var groupDB={groups:{},ace_averages:DB.ace_averages||{}};
+    var groupDB={groups:{},ace_averages:_aAv()||{}};
     if(DB.submission_counts)groupDB.submission_counts=DB.submission_counts;
     dbKeys.forEach(function(gk){groupDB.groups[gk]=JSON.parse(JSON.stringify(DB.groups[gk]));});
     var groupDBStr=JSON.stringify(groupDB);
@@ -15519,7 +15624,7 @@ function exportCurrentTab(){
     if(!isNetMode){
       // Single-company tab: strip DB down to just this group and company
       const grpData=DB.groups[S.group];
-      const singleDB={groups:{},ace_averages:DB.ace_averages||{}};
+      const singleDB={groups:{},ace_averages:_aAv()||{}};
       if(grpData)singleDB.groups[S.group]=JSON.parse(JSON.stringify(grpData));
       const dbRx=/const BASE_DB=\{[\s\S]*?\}(?=;?\s*\nconst DEFS=)/;
       html=html.replace(dbRx,"const BASE_DB="+JSON.stringify(singleDB));
@@ -15556,7 +15661,7 @@ function exportCurrentTab(){
     // straight into DB.groups with nothing to scope it back down —
     // ACE_KEEP_REAL_NAMES tells _relockSoloExport() to still restrict to this
     // one group but skip renaming anyone.
-    const preRecomputeJs=isNetMode?'':'  window.ACE_SOLO_COMPANY='+coJ+';\n  window.ACE_KEEP_REAL_NAMES=true;\n  window.__ACE_ORIG_NETWORK_AVERAGES=JSON.parse(JSON.stringify(BASE_DB.ace_averages||{}));\n';
+    const preRecomputeJs=isNetMode?'':'  window.ACE_SOLO_COMPANY='+coJ+';\n  window.ACE_KEEP_REAL_NAMES=true;\n  window.__ACE_ORIG_NETWORK_AVERAGES=JSON.parse(JSON.stringify(BASE__aAv()||{}));\n';
     const netModeJs=isNetMode
       ?'  document.body.classList.add("net-mode");\n'
       +'  var _mb=document.querySelector(\'[data-t="marketing"]\');if(_mb)_mb.style.display="";\n'
@@ -16006,10 +16111,10 @@ async function generateGroupPresentation(mode){
       if(!histQ.length)histQ=[lqv];
 
       var gAvg=md[lqv]?md[lqv].group_avg:null;
-      var aAvg=DB.ace_averages[sl.k]?DB.ace_averages[sl.k][lqv]:null;
+      var aAvg=_aAv()[sl.k]?_aAv()[sl.k][lqv]:null;
       var gAvgPrev=pqv&&md[pqv]?md[pqv].group_avg:null;
       var pctChgG=(gAvg!=null&&gAvgPrev!=null&&gAvgPrev!==0)?((gAvg-gAvgPrev)/Math.abs(gAvgPrev)*100):null;
-      var aAvgPrev=pqv&&DB.ace_averages[sl.k]?DB.ace_averages[sl.k][pqv]:null;
+      var aAvgPrev=pqv&&_aAv()[sl.k]?_aAv()[sl.k][pqv]:null;
       var pctChgA=(aAvg!=null&&aAvgPrev!=null&&aAvgPrev!==0)?((aAvg-aAvgPrev)/Math.abs(aAvgPrev)*100):null;
 
       var entries=cos.map(function(co){
@@ -16543,10 +16648,10 @@ async function generateGroupPresentation(mode){
       if(!gHist.length)gHist=[glqv];
 
       var ggAvg=gmd[glqv]?gmd[glqv].group_avg:null;
-      var gaAvg=DB.ace_averages[gs.k]?DB.ace_averages[gs.k][glqv]:null;
+      var gaAvg=_aAv()[gs.k]?_aAv()[gs.k][glqv]:null;
       var ggAvgPrev=gpqv&&gmd[gpqv]?gmd[gpqv].group_avg:null;
       var gPctChgG=(ggAvg!=null&&ggAvgPrev!=null&&ggAvgPrev!==0)?((ggAvg-ggAvgPrev)/Math.abs(ggAvgPrev)*100):null;
-      var gaAvgPrev=gpqv&&DB.ace_averages[gs.k]?DB.ace_averages[gs.k][gpqv]:null;
+      var gaAvgPrev=gpqv&&_aAv()[gs.k]?_aAv()[gs.k][gpqv]:null;
       var gPctChgA=(gaAvg!=null&&gaAvgPrev!=null&&gaAvgPrev!==0)?((gaAvg-gaAvgPrev)/Math.abs(gaAvgPrev)*100):null;
 
       var gEntries=cos.map(function(co){
@@ -18441,7 +18546,7 @@ function _applyLoginLock(companyName,groups){
   // init() would have nothing to restore and would silently fall through to
   // recomputing "ACE Avg" from just this one group's data.
   recomputeAce();
-  window.__ACE_ORIG_NETWORK_AVERAGES=JSON.parse(JSON.stringify(DB.ace_averages||{}));
+  window.__ACE_ORIG_NETWORK_AVERAGES=JSON.parse(JSON.stringify(_aAv()||{}));
   // Snapshot the network for Scale Comparison while DB still holds every group.
   window.ACE_SCALE_PEERS=_buildScalePeers(companyName);
   window.ACE_SOLO_COMPANY=companyName;
@@ -18688,13 +18793,13 @@ function _anIsOwner(){
   var f=null;try{f=_facByHash(s.h,s.u);}catch(e){}
   return !!(f&&/^(Finn Wallingford|Ian Hanemann)$/.test(f.name));
 }
-// The How to Submit tab is still a test: only Finn's own sign-ins (admin or facilitator) see it.
+// The How to Submit tab is still a test: only Finn's and Ian's own sign-ins (admin or facilitator) see it.
 function _htIsFinn(){
   var s=null;try{s=JSON.parse(sessionStorage.getItem(_AUTH_SESSION_KEY)||"null");}catch(e){}
   if(!s||s.who!=="ACE"||!s.h)return false;
-  if(_ACE_ADMIN_HASHES.indexOf(s.h)===1)return true;
+  if(_ACE_ADMIN_HASHES.indexOf(s.h)===1||_ACE_ADMIN_HASHES.indexOf(s.h)===2)return true;
   var f=null;try{f=_facByHash(s.h,s.u);}catch(e){}
-  return !!(f&&f.name==="Finn Wallingford");
+  return !!(f&&/^(Finn Wallingford|Ian Hanemann)$/.test(f.name));
 }
 function _anRevealForOwners(){
   try{var hb=document.querySelector('#tabs button.tab[data-t="howto"]');if(hb)hb.style.display=_htIsFinn()?"":"none";}catch(e){}
@@ -19857,4 +19962,33 @@ if(_tabsEl)_tabsEl.addEventListener("click",function(e){
   }
 });
 </script>
-<input type="file" id="logoFileInput" accept="image/*" style="display: none;"></body></html>
+<input type="file" id="logoFileInput" accept="image/*" style="display: none;"><div id="viewFab"><div id="viewMenu"></div><button type="button" id="viewBtn" title="Screen layout" aria-label="Screen layout">&#9707;</button></div>
+<script>
+/* Adaptive layout: Auto follows the screen, or force Phone / Tablet / Desktop. Remembered on this device. */
+(function(){
+  var KEY="ace_view",MODES=[["auto","Auto","fits this screen"],["phone","Phone","one column, big touch targets"],["tablet","Tablet","two columns"],["desktop","Desktop","full layout"]];
+  function mode(){var m="auto";try{m=localStorage.getItem(KEY)||"auto";}catch(e){}return MODES.some(function(x){return x[0]===m;})?m:"auto";}
+  function apply(){
+    var m=mode(),w=window.innerWidth,b=document.body,c="";
+    if(m==="auto")c=w<=760?"phone":(w<=1100?"tablet":"");else if(m!=="desktop")c=m;
+    b.classList.toggle("vp-phone",c==="phone");b.classList.toggle("vp-tablet",c==="tablet");
+    b.classList.remove("mobile-lock");
+    var mv=document.querySelector('meta[name="viewport"]');
+    if(mv){var want=(m==="desktop"&&Math.min(screen.width,screen.height)<700)?"width=1280":"width=device-width,initial-scale=1.0";if(mv.getAttribute("content")!==want)mv.setAttribute("content",want);}
+    var menu=document.getElementById("viewMenu");
+    if(menu)menu.innerHTML=MODES.map(function(x){return '<div data-m="'+x[0]+'" class="'+(x[0]===m?"on":"")+'">'+x[1]+(x[0]===m?" \u2713":"")+'<small>'+x[2]+'</small></div>';}).join("");
+    setTimeout(function(){try{window.dispatchEvent(new Event("resize"));}catch(e){}},50);
+  }
+  window._aceViewApply=apply;
+  document.addEventListener("click",function(e){
+    var menu=document.getElementById("viewMenu");if(!menu)return;
+    if(e.target.closest&&e.target.closest("#viewBtn")){menu.classList.toggle("open");return;}
+    var it=e.target.closest&&e.target.closest("#viewMenu div[data-m]");
+    if(it){try{localStorage.setItem(KEY,it.getAttribute("data-m"));}catch(x){}apply();menu.classList.remove("open");return;}
+    menu.classList.remove("open");
+  });
+  window.addEventListener("resize",function(){var m=mode();if(m==="auto"){var w=innerWidth,b=document.body;var p=w<=760,t=!p&&w<=1100;if(b.classList.contains("vp-phone")!==p||b.classList.contains("vp-tablet")!==t)apply();}});
+  if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",apply);else apply();
+})();
+</script>
+</body></html>
