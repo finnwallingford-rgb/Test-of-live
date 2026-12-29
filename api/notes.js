@@ -47,7 +47,7 @@ const FACILITATORS = [/*FAC*/
   {"name":"Jim Cali","h":"44310f2004a3e9a7e9cb06e63cb286633829359f039a7f62411b5caea2c75372","groups":["Collective","Excel","Premier","TBDs"]},
   {"name":"Kevin Keim","h":"2f4d26b81e95e18d0c207df1ebc909ea2a43aec4b524ab88ac9cc3a21505fa2c","groups":["Accelerate","Collective","Perseverance"]},
   {"name":"Logan Rofe","h":"3fff84811f241b68ab75d6a4ef5abe7db0474b990cd8de8edf13932efcf71f94","groups":[]},
-  {"name":"Michael Bosco","h":"39b681d4e2a7bdc84d3e0dba97547cedbcb308aa74e40c6b21711cd862e12c07","groups":["Base","MaVentura"]},
+  {"name":"Michael Bosco","h":"39b681d4e2a7bdc84d3e0dba97547cedbcb308aa74e40c6b21711cd862e12c07","groups":["Base","MaVentura","PACE 48"]},
   {"name":"Paul Myers","h":"0a4809843e0c5c9274bc087f07f01e9521c8a0d623576a72c7c157def00924f9","groups":["Mow-tivators"]},
   {"name":"Steve Allie","h":"2f4d26b81e95e18d0c207df1ebc909ea2a43aec4b524ab88ac9cc3a21505fa2c","groups":[]},
   {"name":"Tracy Wallingford","h":"e5236303ab6d2bc7784123a0a337fdb6bf5951460171dfb299f40b78a37213a9","groups":["Fusion"]},
