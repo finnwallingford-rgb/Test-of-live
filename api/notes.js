@@ -30,7 +30,7 @@ const crypto = require("crypto");
 const ADMIN_HASHES = [
   "c5bbed28d6406d0efba843a1765910f781da12c52a53d021af0701dc44c7fa89",
   "ce0b8f1c30cba7cc7550b611759f263d5554fb648a9660822d75e60ea55d737a",
-  "9ad8a9ed06a37d5315a5a589f9348c0afdad2836ac7515fb92918e03be3ff8d5",
+  "2f6296a7ea7e3b53ce09b489573aa3507d3ad1e4697ef216e302d3c23be5a195",
   "77153b369c20273a9f7c02d09cd2cc17149c5d8303c1f3343d69d2497739d111",
 ];
 // Whose password each admin hash is, so a note always carries the real person's name.
@@ -229,7 +229,7 @@ async function anTrack(store, who, events, now) {
   }
   if (!n) return { code: 200, ok: true, n: 0 };
   f.last = iso;
-  f.recent = f.recent.slice(-80);
+  { const rc = new Date(Date.now() - 7 * 864e5).toISOString(); f.recent = f.recent.filter((r) => r && String(r.at) >= rc).slice(-80); }
   const cut = new Date(now - AN_KEEP_DAYS * 864e5).toISOString().slice(0, 10);
   Object.keys(f.days).forEach((k) => { if (k < cut) delete f.days[k]; });
   await store.write("an|" + who.id, f);
@@ -275,7 +275,7 @@ async function anPublic(store, op, body, coHash, now) {
   let n = 0;
   for (const ev of (Array.isArray(body && body.events) ? body.events : []).slice(0, 40)) {
     const a = anClean(ev && ev.a, 20);
-    if (a === "signin") { b.s++; b.n++; n++; }
+    if (a === "signin") { b.s++; b.n++; n++; c.lastIn = iso; }
     else if (a === "tab") { b.n++; n++; anBump(b.t, anClean(ev.d, 80)); }
   }
   if (!n) return { code: 200, ok: true, n: 0 };
@@ -304,6 +304,7 @@ async function anLoadPub(store) {
       x.s += y.s || 0; x.n += y.n || 0; Object.keys(y.t || {}).forEach((k) => (x.t[k] = (x.t[k] || 0) + y.t[k]));
     });
     if (String(l.last || "") > String(a.last || "")) a.last = l.last;
+    if (String(l.lastIn || "") > String(a.lastIn || "")) a.lastIn = l.lastIn;
   });
   return { cos, p404: legacy.p404 || { days: {}, pd: {} } };
 }
@@ -313,6 +314,14 @@ function anPeople() {
   FACILITATORS.forEach((x) => people.push({ id: "fac-" + slug(x.name), name: x.name, role: "facilitator" }));
   people.push({ id: "viewer", name: "Viewer (shared view-only login)", role: "viewer" });
   return people;
+}
+// Every company that has ever reported (any date range): when it last signed in. Used by the search box.
+function anCoLast(pub, groupOK) {
+  return Object.keys(pub.cos || {}).filter((nm) => !groupOK || groupOK(pub.cos[nm].g || "")).map((nm) => {
+    const c = pub.cos[nm]; let sign = 0;
+    Object.keys(c.days || {}).forEach((d) => { sign += (c.days[d].s || 0); });
+    return { co: nm, g: c.g || "", lastIn: c.lastIn || null, last: c.last || null, signins: sign };
+  }).sort((a, b) => String(b.lastIn || b.last || "").localeCompare(String(a.lastIn || a.last || "")));
 }
 // Company use inside a group filter (null = every group). Used by the full summary and by each facilitator's own view.
 function anCompanyPart(pub, set, dayKeys, groupOK) {
@@ -355,7 +364,7 @@ async function anSummaryScoped(store, days, who) {
     scoped: true, groups: all ? ["*"] : (who.groups || []), days, since: dayKeys[0], daily,
     totals: { signins: part.coUse.reduce((a, u) => a + u.logins, 0), actions: part.coUse.reduce((a, u) => a + u.actions, 0), activeUsers: part.coUse.length, errors: 0 },
     tabs: [], groups: [], companies: [], actions: {},
-    coUse: part.coUse, coViews, coTabs: part.coTabs, p404: { total: 0, daily: [], paths: [] }, users: [], quiet: [], recent: [], errorsRecent: [],
+    coUse: part.coUse, coLast: anCoLast(pub, groupOK), coViews, coTabs: part.coTabs, p404: { total: 0, daily: [], paths: [] }, users: [], quiet: [], recent: [], errorsRecent: [],
   };
 }
 async function anSummary(store, days) {
@@ -390,7 +399,7 @@ async function anSummary(store, days) {
         Object.keys(b.a || {}).forEach((k) => add(acts, k, b.a[k]));
         errors += b.e || 0;
       });
-      (f.recent || []).forEach((r) => { if (r && set.has(String(r.at).slice(0, 10))) recent.push(Object.assign({ who: p.name }, r)); });
+      (f.recent || []).forEach((r) => { if (r && String(r.at) >= new Date(Date.now() - 7 * 864e5).toISOString()) recent.push(Object.assign({ who: p.name }, r)); });
     }
     signins += u.sessions; actions += u.actions;
     u.topTab = Object.keys(mytabs).sort((a, b) => mytabs[b] - mytabs[a])[0] || "";
@@ -420,7 +429,7 @@ async function anSummary(store, days) {
     days, since: dayKeys[0], daily,
     totals: { signins, actions, activeUsers: users.length, errors },
     tabs: top(tabs, 20), groups: top(groups, 20), companies: top(companies, 20), actions: acts,
-    coUse, coViews, coTabs: Object.keys(coTabs).sort((a, b) => coTabs[b] - coTabs[a]).slice(0, 12).map((k) => [k, coTabs[k]]),
+    coUse, coLast: anCoLast(pub, null), coViews, coTabs: Object.keys(coTabs).sort((a, b) => coTabs[b] - coTabs[a]).slice(0, 12).map((k) => [k, coTabs[k]]),
     p404: { total: p4total, daily: p4daily, paths: Object.keys(p4paths).sort((a, b) => p4paths[b] - p4paths[a]).slice(0, 12).map((k) => [k, p4paths[k]]), last: p4.last || null },
     users, quiet, recent: recent.slice(0, 60), errorsRecent: recent.filter((r) => r.a === "error").slice(0, 15),
   };
