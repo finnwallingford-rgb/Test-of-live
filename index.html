@@ -997,7 +997,8 @@ body.mobile-lock #tabs{display:none;}
 .tmgr-search:focus{outline:none;border-color:var(--n4);}
 .tmgr-bulk-btn{background:var(--surf2);border:1px solid var(--bd);border-radius:7px;cursor:pointer;padding:6px 10px;font-size:11px;font-weight:600;color:var(--tx3);font-family:inherit;white-space:nowrap;transition:all .15s;}
 .tmgr-bulk-btn:hover{border-color:var(--n4);color:var(--n6);}
-.tmgr-list{padding:8px;overflow-y:auto;flex:1;}
+.tmgr-list{padding:8px;overflow-y:auto;flex:1;min-height:0;overscroll-behavior:contain;}
+#tab-manager-panel{overscroll-behavior:contain;}
 .tmgr-row{display:flex;align-items:center;gap:10px;padding:9px 10px;border-radius:9px;cursor:default;border:2px solid transparent;}
 .tmgr-row:hover{background:var(--surf2);}
 .tmgr-row.dragging{opacity:.4;}
@@ -5556,6 +5557,7 @@ function init(){
   ["pills","tabs","top"].forEach(function(id){
     var el=document.getElementById(id);if(!el)return;
     el.addEventListener("wheel",function(e){
+      if(e.target&&e.target.closest&&e.target.closest("#tab-manager-panel"))return;
       if(el.scrollWidth<=el.clientWidth)return;
       if(Math.abs(e.deltaY)<=Math.abs(e.deltaX))return;
       el.scrollLeft+=e.deltaY;
@@ -18586,7 +18588,7 @@ function _aceLogout(){
   function install(){
     var tabs=document.getElementById("tabs");if(!tabs||tabs._wheelOn)return;tabs._wheelOn=true;
     // A mouse wheel over the tab row scrolls it sideways.
-    tabs.addEventListener("wheel",function(e){if(Math.abs(e.deltaY)>Math.abs(e.deltaX)&&tabs.scrollWidth>tabs.clientWidth){tabs.scrollLeft+=e.deltaY;e.preventDefault();}},{passive:false});
+    tabs.addEventListener("wheel",function(e){if(e.target&&e.target.closest&&e.target.closest("#tab-manager-panel"))return;if(Math.abs(e.deltaY)>Math.abs(e.deltaX)&&tabs.scrollWidth>tabs.clientWidth){tabs.scrollLeft+=e.deltaY;e.preventDefault();}},{passive:false});
     // Keep the clicked / active tab in view.
     tabs.addEventListener("click",function(e){var b=e.target.closest&&e.target.closest("button.tab");if(b&&b.scrollIntoView)setTimeout(function(){b.scrollIntoView({inline:"nearest",block:"nearest",behavior:"smooth"});},0);});
     // Tabs get shown/hidden/reordered after sign-in and in Customize Tabs: re-check when that happens.
