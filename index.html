@@ -19964,12 +19964,13 @@ if(_tabsEl)_tabsEl.addEventListener("click",function(e){
   }
 });
 </script>
-<input type="file" id="logoFileInput" accept="image/*" style="display: none;"><div id="viewFab"><div id="viewMenu"></div><button type="button" id="viewBtn" title="Screen layout" aria-label="Screen layout">&#9707;</button></div>
+<input type="file" id="logoFileInput" accept="image/*" style="display: none;">
 <script>
 /* Adaptive layout: Auto follows the screen, or force Phone / Tablet / Desktop. Remembered on this device. */
 (function(){
   var KEY="ace_view",MODES=[["auto","Auto","fits this screen"],["phone","Phone","one column, big touch targets"],["tablet","Tablet","two columns"],["desktop","Desktop","full layout"]];
-  function mode(){var m="auto";try{m=localStorage.getItem(KEY)||"auto";}catch(e){}return MODES.some(function(x){return x[0]===m;})?m:"auto";}
+  try{localStorage.removeItem(KEY);}catch(e){}
+  function mode(){return "auto";}
   function apply(){
     var m=mode(),w=window.innerWidth,b=document.body,c="";
     if(m==="auto")c=w<=760?"phone":(w<=1100?"tablet":"");else if(m!=="desktop")c=m;
